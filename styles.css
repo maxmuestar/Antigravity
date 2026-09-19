@@ -4573,3 +4573,549 @@ select option:checked {
   transition: width 0.95s linear;
 }
 
+/* ========================================================
+   ADDON MANAGER SYSTEM STYLES (Game, Launcher & Hybrid)
+   ======================================================== */
+
+.addons-header {
+  margin-bottom: 1.5rem;
+}
+
+/* Addon Stats Banner */
+.addon-stats-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.addon-stat-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  position: relative;
+  overflow: hidden;
+  transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.addon-stat-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.addon-stat-card .stat-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  flex-shrink: 0;
+}
+
+.addon-stat-card.stat-total .stat-icon {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.addon-stat-card.stat-game {
+  border-color: rgba(0, 212, 255, 0.25);
+}
+.addon-stat-card.stat-game .stat-icon {
+  background: rgba(0, 212, 255, 0.12);
+  color: #00d4ff;
+  border: 1px solid rgba(0, 212, 255, 0.35);
+  box-shadow: 0 0 15px rgba(0, 212, 255, 0.15);
+}
+
+.addon-stat-card.stat-launcher {
+  border-color: rgba(176, 38, 255, 0.25);
+}
+.addon-stat-card.stat-launcher .stat-icon {
+  background: rgba(176, 38, 255, 0.12);
+  color: #b026ff;
+  border: 1px solid rgba(176, 38, 255, 0.35);
+  box-shadow: 0 0 15px rgba(176, 38, 255, 0.15);
+}
+
+.addon-stat-card.stat-hybrid {
+  border-color: rgba(255, 170, 0, 0.25);
+}
+.addon-stat-card.stat-hybrid .stat-icon {
+  background: rgba(255, 170, 0, 0.12);
+  color: #ffaa00;
+  border: 1px solid rgba(255, 170, 0, 0.35);
+  box-shadow: 0 0 15px rgba(255, 170, 0, 0.15);
+}
+
+.addon-stat-card .stat-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.addon-stat-card .stat-count {
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #fff;
+  font-family: var(--font-mono);
+}
+
+.addon-stat-card .stat-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.addon-stat-card .stat-badge-desc {
+  position: absolute;
+  bottom: 0.45rem;
+  right: 0.75rem;
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+/* Filter Pills specifically for Addon types */
+.filter-pill.pill-game.active {
+  background: rgba(0, 212, 255, 0.2);
+  border-color: #00d4ff;
+  color: #00d4ff;
+  box-shadow: 0 0 12px rgba(0, 212, 255, 0.25);
+}
+
+.filter-pill.pill-launcher.active {
+  background: rgba(176, 38, 255, 0.2);
+  border-color: #b026ff;
+  color: #d880ff;
+  box-shadow: 0 0 12px rgba(176, 38, 255, 0.25);
+}
+
+.filter-pill.pill-hybrid.active {
+  background: rgba(255, 170, 0, 0.2);
+  border-color: #ffaa00;
+  color: #ffaa00;
+  box-shadow: 0 0 12px rgba(255, 170, 0, 0.25);
+}
+
+/* Addon Toolbar Specifics */
+.addon-toolbar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 1rem !important;
+  flex-wrap: nowrap !important;
+}
+
+.addon-search-box {
+  min-width: 260px !important;
+  max-width: 380px !important;
+  flex: 1 !important;
+}
+
+.addon-filter-pills {
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.5rem !important;
+  flex-wrap: nowrap !important;
+}
+
+.addon-status-select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.addon-status-select {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  padding: 0.5rem 2.2rem 0.5rem 1rem;
+  border-radius: var(--radius-full);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: inherit;
+  outline: none;
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.8rem center;
+  transition: all 0.2s ease;
+}
+
+.addon-status-select:hover,
+.addon-status-select:focus {
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Addons Grid */
+.addons-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+}
+
+/* Addon Card */
+.addon-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  position: relative;
+  transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.addon-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+}
+
+.addon-card.type-game {
+  border-left: 3px solid #00d4ff;
+}
+
+.addon-card.type-launcher {
+  border-left: 3px solid #b026ff;
+}
+
+.addon-card.type-hybrid {
+  border-left: 3px solid #ffaa00;
+}
+
+.addon-card.disabled {
+  opacity: 0.65;
+  filter: grayscale(0.25);
+}
+
+/* Addon Card Header */
+.addon-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.addon-icon-wrap {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+}
+
+.addon-card.type-game .addon-icon-wrap {
+  color: #00d4ff;
+  background: rgba(0, 212, 255, 0.08);
+  border-color: rgba(0, 212, 255, 0.25);
+}
+
+.addon-card.type-launcher .addon-icon-wrap {
+  color: #b026ff;
+  background: rgba(176, 38, 255, 0.08);
+  border-color: rgba(176, 38, 255, 0.25);
+}
+
+.addon-card.type-hybrid .addon-icon-wrap {
+  color: #ffaa00;
+  background: rgba(255, 170, 0, 0.08);
+  border-color: rgba(255, 170, 0, 0.25);
+}
+
+.addon-header-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.addon-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.addon-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.addon-version-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-sm);
+}
+
+.addon-author {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-top: 0.15rem;
+}
+
+/* Addon Badges */
+.addon-badges-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
+}
+
+.addon-type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--radius-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.addon-type-badge.game {
+  background: rgba(0, 212, 255, 0.15);
+  color: #00d4ff;
+  border: 1px solid rgba(0, 212, 255, 0.3);
+}
+
+.addon-type-badge.launcher {
+  background: rgba(176, 38, 255, 0.15);
+  color: #d880ff;
+  border: 1px solid rgba(176, 38, 255, 0.3);
+}
+
+.addon-type-badge.hybrid {
+  background: rgba(255, 170, 0, 0.15);
+  color: #ffaa00;
+  border: 1px solid rgba(255, 170, 0, 0.3);
+}
+
+.addon-builtin-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  padding: 0.2rem 0.5rem;
+  border-radius: var(--radius-sm);
+}
+
+.addon-target-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(59, 130, 246, 0.15);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  padding: 0.2rem 0.5rem;
+  border-radius: var(--radius-sm);
+}
+
+/* Description */
+.addon-desc {
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Permissions Capabilities Box */
+.addon-permissions-box {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--radius-md);
+  padding: 0.65rem 0.8rem;
+  font-size: 0.75rem;
+}
+
+.addon-perms-title {
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  margin-bottom: 0.4rem;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.addon-perms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.perm-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.74rem;
+}
+
+.perm-row.allowed {
+  color: #a7f3d0;
+}
+
+.perm-row.restricted {
+  color: var(--text-muted);
+}
+
+/* Card Footer Controls */
+.addon-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 0.9rem;
+  margin-top: 0.25rem;
+}
+
+.addon-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Toggle Switch */
+.addon-toggle-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.addon-toggle-switch {
+  position: relative;
+  width: 42px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 9999px;
+  transition: background-color var(--transition-fast);
+}
+
+.addon-toggle-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform var(--transition-fast);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.addon-toggle-wrap.active .addon-toggle-switch {
+  background: var(--accent-success);
+}
+
+.addon-toggle-wrap.active .addon-toggle-switch::after {
+  transform: translateX(20px);
+}
+
+.addon-toggle-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.addon-toggle-wrap.active .addon-toggle-label {
+  color: #fff;
+}
+
+/* Create Template Modal Option Picker */
+.addon-type-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.4rem;
+}
+
+.addon-type-option {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.addon-type-option:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.addon-type-option.active#type-option-game {
+  background: rgba(0, 212, 255, 0.1);
+  border-color: #00d4ff;
+  box-shadow: 0 0 15px rgba(0, 212, 255, 0.2);
+}
+
+.addon-type-option.active#type-option-launcher {
+  background: rgba(176, 38, 255, 0.1);
+  border-color: #b026ff;
+  box-shadow: 0 0 15px rgba(176, 38, 255, 0.2);
+}
+
+.addon-type-option.active#type-option-hybrid {
+  background: rgba(255, 170, 0, 0.1);
+  border-color: #ffaa00;
+  box-shadow: 0 0 15px rgba(255, 170, 0, 0.2);
+}
+
+.addon-type-option .option-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.addon-type-option .option-desc {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  margin: 0;
+}
+
+

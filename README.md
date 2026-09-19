@@ -24,6 +24,13 @@ Antigravity is a modern Electron-based game launcher and Minecraft management pl
 - Offline Skin Station: Custom skin injection for offline profiles with local authentication support and Java Agent runtime interception
 - Crash and Log Diagnostics: Live console output with 1-click log sharing to mclo.gs
 
+### Addon Ecosystem & Extensions
+- Addon Manager: Central hub to install, toggle, configure, and manage addons across the platform
+- Game Addons: Scoped custom launcher hubs and configurations for specific titles (with Minecraft Hub as the official reference Game Addon)
+- Launcher Addons: Full launcher-wide customization including custom stylesheets, navigation tabs, and system hooks
+- Hybrid Addons: Combines launcher-wide capabilities with dedicated game launcher hubs
+- Template Generator: 1-click scaffolding of starter addon packages directly from the interface
+
 ---
 
 # Requirements

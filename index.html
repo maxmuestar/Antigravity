@@ -39,6 +39,10 @@
           <i class="fa-solid fa-cube text-success"></i>
           <span>Minecraft</span>
         </button>
+        <button class="nav-btn" id="btn-addons">
+          <i class="fa-solid fa-puzzle-piece"></i>
+          <span>Addons</span>
+        </button>
         <button class="nav-btn" id="btn-config">
           <i class="fa-solid fa-circle-plus"></i>
           <span>Add Website</span>
@@ -84,7 +88,7 @@
       <div class="sidebar-version-footer">
         <div class="version-label">
           <i class="fa-solid fa-code-branch"></i>
-          <span id="app-version-label">v7.5.5</span>
+          <span id="app-version-label">v8.0.0</span>
         </div>
         <button class="check-update-btn" id="btn-check-update" title="Check for Updates on GitHub">
           <i class="fa-solid fa-arrows-rotate" id="check-update-icon"></i>
@@ -562,6 +566,102 @@
         </div>
       </section>
 
+      <!-- Addon Manager View -->
+      <section class="content-tab" id="tab-addons">
+        <div class="view-header addons-header">
+          <div>
+            <div class="header-kicker"><i class="fa-solid fa-puzzle-piece"></i> EXTENSIONS & EXPANSIONS</div>
+            <h1>Addon Manager</h1>
+            <p class="subtitle">Install, manage, and configure Game Addons, Launcher Addons, and Hybrid Addons.</p>
+          </div>
+          <div class="view-header-actions">
+            <button class="primary-btn btn-sm" id="btn-install-addon-zip" title="Install Addon from .zip package">
+              <i class="fa-solid fa-file-zipper"></i> Install (.zip)
+            </button>
+            <button class="secondary-btn btn-sm" id="btn-install-addon-folder" title="Install Addon from unpacked directory">
+              <i class="fa-solid fa-folder-plus"></i> Install Folder
+            </button>
+            <button class="secondary-btn btn-sm" id="btn-open-create-addon-modal" title="Create a starter addon template">
+              <i class="fa-solid fa-plus"></i> Create Addon
+            </button>
+            <button class="secondary-btn btn-sm" id="btn-open-addons-folder" title="Open local addons directory">
+              <i class="fa-solid fa-folder-open"></i> Addons Folder
+            </button>
+          </div>
+        </div>
+
+        <!-- Addon Type Stats Banner -->
+        <div class="addon-stats-row">
+          <div class="addon-stat-card stat-total" id="stat-card-total">
+            <div class="stat-icon"><i class="fa-solid fa-boxes-stacked"></i></div>
+            <div class="stat-content">
+              <span class="stat-count" id="addon-count-total">0</span>
+              <span class="stat-label">Total Installed</span>
+            </div>
+          </div>
+          <div class="addon-stat-card stat-game" id="stat-card-game">
+            <div class="stat-icon"><i class="fa-solid fa-gamepad"></i></div>
+            <div class="stat-content">
+              <span class="stat-count" id="addon-count-game">0</span>
+              <span class="stat-label">Game Addons</span>
+            </div>
+            <div class="stat-badge-desc">Game Hub & Launchers</div>
+          </div>
+          <div class="addon-stat-card stat-launcher" id="stat-card-launcher">
+            <div class="stat-icon"><i class="fa-solid fa-bolt"></i></div>
+            <div class="stat-content">
+              <span class="stat-count" id="addon-count-launcher">0</span>
+              <span class="stat-label">Launcher Addons</span>
+            </div>
+            <div class="stat-badge-desc">Full Launcher Control</div>
+          </div>
+          <div class="addon-stat-card stat-hybrid" id="stat-card-hybrid">
+            <div class="stat-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+            <div class="stat-content">
+              <span class="stat-count" id="addon-count-hybrid">0</span>
+              <span class="stat-label">Hybrid Addons</span>
+            </div>
+            <div class="stat-badge-desc">Launcher + Game Hub</div>
+          </div>
+        </div>
+
+        <!-- Addon Toolbar -->
+        <div class="library-toolbar addon-toolbar">
+          <div class="library-search-box addon-search-box">
+            <i class="fa-solid fa-magnifying-glass search-icon"></i>
+            <input type="text" id="addon-search-input" placeholder="Search installed addons by name, ID, or game...">
+            <button class="search-clear-btn" id="addon-search-clear" style="display: none;"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+
+          <div class="library-filter-pills addon-filter-pills">
+            <button class="filter-pill active" data-addon-filter="all">All Addons</button>
+            <button class="filter-pill pill-game" data-addon-filter="game"><i class="fa-solid fa-gamepad"></i> Game Addons</button>
+            <button class="filter-pill pill-launcher" data-addon-filter="launcher"><i class="fa-solid fa-bolt"></i> Launcher Addons</button>
+            <button class="filter-pill pill-hybrid" data-addon-filter="hybrid"><i class="fa-solid fa-wand-magic-sparkles"></i> Hybrid Addons</button>
+          </div>
+
+          <div class="addon-status-select-wrap">
+            <select id="addon-status-filter" class="addon-status-select">
+              <option value="all">All Statuses</option>
+              <option value="enabled">Enabled Only</option>
+              <option value="disabled">Disabled Only</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Addons List Grid -->
+        <div class="addons-grid" id="addons-grid">
+          <!-- Populated dynamically via renderAddons() -->
+        </div>
+
+        <!-- Empty State -->
+        <div class="library-empty" id="addons-empty" style="display: none;">
+          <div class="empty-icon"><i class="fa-solid fa-puzzle-piece"></i></div>
+          <h3>No Addons Found</h3>
+          <p>No addons match your current search and filter criteria.</p>
+        </div>
+      </section>
+
     </main>
   </div>
 
@@ -804,9 +904,9 @@
       <div class="modal-body">
         <div class="update-banner">
           <div class="update-version-row">
-            <span class="update-badge-old" id="update-current-ver">v7.5.5</span>
+            <span class="update-badge-old" id="update-current-ver">v8.0.0</span>
             <i class="fa-solid fa-arrow-right update-arrow"></i>
-            <span class="update-badge-new" id="update-new-ver">v7.5.5</span>
+            <span class="update-badge-new" id="update-new-ver">v8.0.0</span>
           </div>
           <h3 class="update-release-title" id="update-release-title">AntiGravity</h3>
         </div>
@@ -1207,6 +1307,105 @@
             <i class="fa-solid fa-download"></i> <span id="import-btn-confirm-text">Import Selected Games</span>
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- Modal: Create Starter Addon Template -->
+    <div class="modal-content modal-lg" id="modal-create-addon">
+      <div class="modal-header">
+        <div class="modal-title-with-icon">
+          <i class="fa-solid fa-puzzle-piece text-accent"></i>
+          <h2>Create Addon Template</h2>
+        </div>
+        <button class="close-modal-btn" onclick="closeActiveModal()"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <p style="color: var(--text-secondary); margin-bottom: 1.25rem;">
+          Scaffold a clean, working Addon template with full manifest, styles, and renderer script directly in your Addons directory.
+        </p>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="template-addon-name">Addon Display Name <span class="text-danger">*</span></label>
+            <input type="text" id="template-addon-name" class="modal-input" placeholder="e.g. Cyberpunk Overhaul, GTA V Hub" required>
+          </div>
+          <div class="form-group">
+            <label for="template-addon-id">Addon Unique ID</label>
+            <input type="text" id="template-addon-id" class="modal-input" placeholder="e.g. cyberpunk-overhaul (auto-generated)">
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 1rem;">
+          <label>Addon Type <span class="text-danger">*</span></label>
+          <div class="addon-type-picker-grid">
+            <label class="addon-type-option active" id="type-option-game">
+              <input type="radio" name="addon-type-radio" value="game" checked style="display:none;">
+              <div class="option-header">
+                <span class="addon-type-badge game"><i class="fa-solid fa-gamepad"></i> Game Addon</span>
+              </div>
+              <p class="option-desc">Dedicated custom launcher/hub scoped strictly to a specific game. Cannot modify global launcher.</p>
+            </label>
+
+            <label class="addon-type-option" id="type-option-launcher">
+              <input type="radio" name="addon-type-radio" value="launcher" style="display:none;">
+              <div class="option-header">
+                <span class="addon-type-badge launcher"><i class="fa-solid fa-bolt"></i> Launcher Addon</span>
+              </div>
+              <p class="option-desc">Full permissions to modify entire launcher UI, themes, navigation tabs, settings, and utilities.</p>
+            </label>
+
+            <label class="addon-type-option" id="type-option-hybrid">
+              <input type="radio" name="addon-type-radio" value="hybrid" style="display:none;">
+              <div class="option-header">
+                <span class="addon-type-badge hybrid"><i class="fa-solid fa-wand-magic-sparkles"></i> Hybrid Addon</span>
+              </div>
+              <p class="option-desc">Combines full launcher permissions with dedicated custom game launcher page support.</p>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group" id="group-target-game" style="margin-top: 1rem;">
+          <label for="template-target-game">Target Game Identifier / Title <span class="text-danger" id="target-game-required-star">*</span></label>
+          <input type="text" id="template-target-game" class="modal-input" placeholder="e.g. minecraft, gta-v, roblox, cyber-game">
+          <span class="form-hint">The game name or ID this custom launcher hub is designed for.</span>
+        </div>
+
+        <div class="form-grid" style="margin-top: 1rem;">
+          <div class="form-group">
+            <label for="template-addon-author">Author</label>
+            <input type="text" id="template-addon-author" class="modal-input" placeholder="Your name or handle">
+          </div>
+          <div class="form-group">
+            <label for="template-addon-desc">Short Description</label>
+            <input type="text" id="template-addon-desc" class="modal-input" placeholder="Brief summary of what this addon does">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="secondary-btn" onclick="closeActiveModal()">Cancel</button>
+        <button type="button" class="primary-btn" id="btn-confirm-create-addon">
+          <i class="fa-solid fa-check"></i> Create Template
+        </button>
+      </div>
+    </div>
+
+    <!-- Modal: Addon Details & Permissions -->
+    <div class="modal-content modal-lg" id="modal-addon-details">
+      <div class="modal-header">
+        <div class="modal-title-with-icon">
+          <i class="fa-solid fa-circle-info text-info"></i>
+          <h2 id="addon-details-title">Addon Details</h2>
+        </div>
+        <button class="close-modal-btn" onclick="closeActiveModal()"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body" id="addon-details-body">
+        <!-- Injected dynamically -->
+      </div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <button type="button" class="secondary-btn btn-sm" id="btn-details-open-folder">
+          <i class="fa-solid fa-folder-open"></i> Open Folder
+        </button>
+        <button type="button" class="primary-btn" onclick="closeActiveModal()">Close</button>
       </div>
     </div>
 

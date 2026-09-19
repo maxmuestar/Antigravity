@@ -1,7 +1,7 @@
 {
   "name": "antigravity-launcher",
-  "version": "7.5.5",
-  "description": "Premium All-in-One Game Launcher",
+  "version": "8.0.0",
+  "description": "Premium All-in-One Game Launcher, Browser & Isolator with Built-in Minecraft Mod Center & Addon Engine",
   "repository": {
     "type": "git",
     "url": "https://github.com/maxmuestar/Antigravity.git"

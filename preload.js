@@ -120,5 +120,33 @@ contextBridge.exposeInMainWorld('api', {
   onMcModDownloadProgress: (callback) => ipcRenderer.on('mc-mod-download-progress', (e, data) => callback(data)),
   onMcModpackProgress: (callback) => ipcRenderer.on('mc-modpack-progress', (e, data) => callback(data)),
   onMcLog: (callback) => ipcRenderer.on('mc-log', (e, log) => callback(log)),
-  onMcClosed: (callback) => ipcRenderer.on('mc-closed', (e, data) => callback(data))
+  onMcClosed: (callback) => ipcRenderer.on('mc-closed', (e, data) => callback(data)),
+
+  // Addon Manager System (Game Addons, Launcher Addons, Hybrid Addons)
+  addons: {
+    getAll: () => ipcRenderer.invoke('addons-get-all'),
+    toggle: (addonId, enable) => ipcRenderer.invoke('addons-toggle', { addonId, enable }),
+    installZip: () => ipcRenderer.invoke('addons-install-zip'),
+    installFolder: () => ipcRenderer.invoke('addons-install-folder'),
+    uninstall: (addonId) => ipcRenderer.invoke('addons-uninstall', addonId),
+    openFolder: () => ipcRenderer.invoke('addons-open-folder'),
+    createTemplate: (templateData) => ipcRenderer.invoke('addons-create-template', templateData),
+    getActiveClientScripts: () => ipcRenderer.invoke('addons-get-active-client-scripts'),
+    saveSettings: (addonId, settings) => ipcRenderer.invoke('addons-save-settings', { addonId, settings })
+  },
+
+  // Dedicated Roblox Service
+  roblox: {
+    getStatus: () => ipcRenderer.invoke('roblox-get-status'),
+    download: (type) => ipcRenderer.invoke('roblox-download', { type }),
+    runInstaller: (installerPath) => ipcRenderer.invoke('roblox-run-installer', { installerPath }),
+    launch: (options) => ipcRenderer.invoke('roblox-launch', options || {}),
+    openFolder: () => ipcRenderer.invoke('roblox-open-folder'),
+    onDownloadProgress: (callback) => {
+      ipcRenderer.removeAllListeners('roblox-download-progress');
+      ipcRenderer.on('roblox-download-progress', (e, data) => callback(data));
+    }
+  }
 });
+
+

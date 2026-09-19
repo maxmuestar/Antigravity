@@ -1,6 +1,6 @@
 // State Management
 let appState = {
-  activeTab: 'library', // 'library', 'config', 'browser'
+  activeTab: 'library', // 'library', 'config', 'browser', 'addons'
   websites: [],
   library: [],
   searchQuery: '',
@@ -14,7 +14,11 @@ let appState = {
   bigPictureControllerFrame: null,
   lastControllerInputAt: 0,
   activeWebsite: null,
-  lastAllowedUrl: ''
+  lastAllowedUrl: '',
+  addons: [],
+  addonFilter: 'all', // 'all', 'game', 'launcher', 'hybrid'
+  addonSearchQuery: '',
+  addonStatusFilter: 'all' // 'all', 'enabled', 'disabled'
 };
 
 const controllerRepeatMs = 220;
@@ -275,6 +279,7 @@ let currentUpdateData = null;
 // Tab buttons
 const btnLibrary = document.getElementById('btn-library');
 const btnMinecraft = document.getElementById('btn-minecraft');
+const btnAddons = document.getElementById('btn-addons');
 const btnConfig = document.getElementById('btn-config');
 
 window.api.onLaunchGameRequested((gameId) => {
@@ -298,6 +303,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupLibraryToolbar();
   setupAppUpdater();
   setupMinecraftHub();
+  await loadAddons();
+  cleanupDisabledAddonArtifacts();
+  setupAddonManager();
+  await loadActiveAddonClientScripts();
   await showAntivirusReminder();
 });
 
@@ -399,6 +408,10 @@ function setupTabNavigation() {
   btnMinecraft?.addEventListener('click', () => {
     switchTab('minecraft');
   });
+
+  btnAddons?.addEventListener('click', () => {
+    switchTab('addons');
+  });
   
   btnConfig?.addEventListener('click', () => {
     switchTab('config');
@@ -425,8 +438,16 @@ function switchTab(tabId) {
     btnLibrary?.classList.add('active');
   } else if (tabId === 'minecraft') {
     btnMinecraft?.classList.add('active');
+  } else if (tabId === 'addons') {
+    btnAddons?.classList.add('active');
   } else if (tabId === 'config') {
     btnConfig?.classList.add('active');
+  } else {
+    // Check dynamic custom addon navigation buttons
+    const customNavBtn = document.querySelector(`.nav-btn[data-target-tab="${tabId}"]`) ||
+                         document.getElementById(`btn-nav-${tabId}`) ||
+                         document.querySelector(`.nav-btn[data-addon-origin]`);
+    if (customNavBtn) customNavBtn.classList.add('active');
   }
   
   // Switch content panel
@@ -2050,8 +2071,15 @@ function renderLibrary() {
     } else if (game.isMinecraft || game.id?.startsWith('minecraft-')) {
       sourceBadgeHtml = `<span class="game-source-tag minecraft" title="Minecraft Installation"><i class="fa-solid fa-cube"></i> Minecraft</span>`;
     } else {
-      sourceBadgeHtml = `<span class="game-source-tag local" title="AntiGravity Game"><i class="fa-solid fa-hard-drive"></i> Local</span>`;
+      const customHub = window.AntigravityGameAddonRegistry?.getGameHub(game.title) || window.AntigravityGameAddonRegistry?.getGameHub(game.id);
+      if (customHub) {
+        sourceBadgeHtml = `<span class="game-source-tag" style="background: rgba(0, 212, 255, 0.15); color: #00d4ff; border-color: rgba(0, 212, 255, 0.3);" title="Enhanced by ${escapeHtml(customHub.name)}"><i class="fa-solid fa-puzzle-piece"></i> ${escapeHtml(customHub.name)}</span>`;
+      } else {
+        sourceBadgeHtml = `<span class="game-source-tag local" title="AntiGravity Game"><i class="fa-solid fa-hard-drive"></i> Local</span>`;
+      }
     }
+
+    const customHubForActions = window.AntigravityGameAddonRegistry?.getGameHub(game.title) || window.AntigravityGameAddonRegistry?.getGameHub(game.id);
 
     card.innerHTML = `
       <div class="game-cover-container">
@@ -2073,6 +2101,11 @@ function renderLibrary() {
             <button class="quick-action-btn shortcut-btn" data-id="${safeGameId}" title="Create desktop shortcut">
               <i class="fa-solid fa-link"></i> Shortcut
             </button>
+            ${customHubForActions ? `
+            <button class="quick-action-btn custom-hub-btn" data-id="${safeGameId}" title="Open ${escapeHtml(customHubForActions.name)} Hub">
+              <i class="fa-solid fa-wand-magic-sparkles"></i> Hub
+            </button>
+            ` : ''}
           </div>
         </div>
       </div>
@@ -2130,6 +2163,14 @@ function renderLibrary() {
         showToast('Shortcut Failed', res.error, 'error');
       }
     });
+
+    const customHubBtn = card.querySelector('.custom-hub-btn');
+    if (customHubBtn && customHubForActions) {
+      customHubBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openCustomGameHub(customHubForActions, game);
+      });
+    }
     
     // Attach edit event
     card.querySelector('.edit-btn').addEventListener('click', (e) => {
@@ -4103,6 +4144,799 @@ function setupImportGamesListeners() {
     executeImportGames();
   });
 }
+
+// ========================================================
+// ADDON MANAGER SYSTEM & RUNTIME HOST
+// ========================================================
+
+const addonLaunchListeners = [];
+
+// 1. Launcher Addon API (Full Launcher Customization)
+window.AntigravityLauncherAPI = {
+  notify: function({ title, message, type = 'info', duration = 3000 }) {
+    showToast(title, message, type, duration);
+  },
+  registerNavButton: function({ id, icon, label, onClick, addonId }) {
+    const navMenu = document.querySelector('.nav-menu');
+    if (!navMenu || document.getElementById(id)) return;
+    const btn = document.createElement('button');
+    btn.className = 'nav-btn custom-addon-nav-btn';
+    btn.id = id;
+    if (addonId) btn.setAttribute('data-addon-origin', addonId);
+    btn.innerHTML = `<i class="${escapeHtml(icon)}"></i><span>${escapeHtml(label)}</span>`;
+    btn.addEventListener('click', () => {
+      sfx.play('click');
+      if (typeof onClick === 'function') onClick();
+    });
+    navMenu.appendChild(btn);
+  },
+  registerTab: function({ id, render, addonId }) {
+    const mainContent = document.querySelector('.main-content');
+    if (!mainContent || document.getElementById(`tab-${id}`)) return;
+    const section = document.createElement('section');
+    section.className = 'content-tab custom-addon-tab';
+    section.id = `tab-${id}`;
+    if (addonId) section.setAttribute('data-addon-origin', addonId);
+    mainContent.appendChild(section);
+    if (typeof render === 'function') render(section);
+  },
+  onGameLaunch: function(callback) {
+    if (typeof callback === 'function') {
+      addonLaunchListeners.push(callback);
+    }
+  }
+};
+
+// 2. Game Addon Registry (Scoped Game Hubs & Dedicated Launchers)
+window.AntigravityGameAddonRegistry = {
+  hubs: new Map(),
+  registerGameHub: function(targetGame, hubDefinition) {
+    if (!targetGame || !hubDefinition) return;
+    const key = String(targetGame).toLowerCase().trim();
+    this.hubs.set(key, hubDefinition);
+    console.log(`[GAME ADDON REGISTRY] Registered game launcher hub for: "${key}"`);
+    if (typeof renderLibrary === 'function') {
+      renderLibrary();
+    }
+  },
+  getGameHub: function(targetGame) {
+    if (!targetGame) return null;
+    const key = String(targetGame).toLowerCase().trim();
+    if (this.hubs.has(key)) return this.hubs.get(key);
+    for (const [hubKey, hub] of this.hubs.entries()) {
+      if (key.includes(hubKey) || hubKey.includes(key)) {
+        return hub;
+      }
+    }
+    return null;
+  },
+  hasGameHub: function(targetGame) {
+    return !!this.getGameHub(targetGame);
+  }
+};
+
+function openCustomGameHub(hub, game) {
+  sfx.play('click');
+  // Create or reuse dynamic custom game hub tab
+  const hubTabId = `game-hub-${hub.id}`;
+  let hubSection = document.getElementById(`tab-${hubTabId}`);
+
+  if (!hubSection) {
+    hubSection = document.createElement('section');
+    hubSection.className = 'content-tab custom-addon-tab';
+    hubSection.id = `tab-${hubTabId}`;
+    hubSection.setAttribute('data-addon-origin', hub.id);
+    hubSection.setAttribute('data-addon-id', hub.id);
+    
+    // Header for custom game hub
+    const header = document.createElement('div');
+    header.className = 'view-header';
+    header.innerHTML = `
+      <div>
+        <div class="header-kicker" style="color: #00d4ff;"><i class="fa-solid fa-puzzle-piece"></i> DEDICATED GAME LAUNCHER ADDON</div>
+        <h1>${escapeHtml(game?.title || hub.name)}</h1>
+        <p class="subtitle">Customized Launcher Hub powered by ${escapeHtml(hub.name)}</p>
+      </div>
+      <div class="view-header-actions">
+        <button class="secondary-btn btn-sm" id="btn-back-from-hub-${hub.id}">
+          <i class="fa-solid fa-arrow-left"></i> Back to Library
+        </button>
+      </div>
+    `;
+    hubSection.appendChild(header);
+
+    const bodyContainer = document.createElement('div');
+    bodyContainer.className = 'custom-hub-content';
+    hubSection.appendChild(bodyContainer);
+
+    document.querySelector('.main-content')?.appendChild(hubSection);
+
+    header.querySelector(`#btn-back-from-hub-${hub.id}`)?.addEventListener('click', () => {
+      switchTab('library');
+    });
+
+    if (typeof hub.render === 'function') {
+      hub.render(bodyContainer, game || {});
+    }
+  } else {
+    const bodyContainer = hubSection.querySelector('.custom-hub-content');
+    if (bodyContainer && bodyContainer.children.length === 0 && typeof hub.render === 'function') {
+      hub.render(bodyContainer, game || {});
+    }
+  }
+
+  switchTab(hubTabId);
+}
+
+// Load addons list from main process
+async function loadAddons() {
+  if (!window.api?.addons) return;
+  try {
+    appState.addons = await window.api.addons.getAll();
+    renderAddonStats();
+    renderAddons();
+    syncBuiltInMinecraftAddon();
+  } catch (err) {
+    console.error('[ADDON MANAGER] Failed to load addons:', err);
+  }
+}
+
+// Sync Minecraft sidebar visibility with built-in Game Addon state
+function syncBuiltInMinecraftAddon() {
+  const mcAddon = appState.addons.find(a => a.id === 'minecraft-hub');
+  const isMcEnabled = mcAddon ? mcAddon.enabled : true;
+
+  if (btnMinecraft) {
+    btnMinecraft.style.display = isMcEnabled ? 'flex' : 'none';
+  }
+
+  if (!isMcEnabled && appState.activeTab === 'minecraft') {
+    switchTab('library');
+    showToast('Minecraft Addon Disabled', 'The Minecraft Game Addon is currently turned off in Addon Manager.', 'warning', 3000);
+  }
+}
+
+// Render Addon Stats Counters
+function renderAddonStats() {
+  const total = appState.addons.length;
+  const gameCount = appState.addons.filter(a => a.type === 'game').length;
+  const launcherCount = appState.addons.filter(a => a.type === 'launcher').length;
+  const hybridCount = appState.addons.filter(a => a.type === 'hybrid').length;
+
+  const countTotalEl = document.getElementById('addon-count-total');
+  const countGameEl = document.getElementById('addon-count-game');
+  const countLauncherEl = document.getElementById('addon-count-launcher');
+  const countHybridEl = document.getElementById('addon-count-hybrid');
+
+  if (countTotalEl) countTotalEl.innerText = total;
+  if (countGameEl) countGameEl.innerText = gameCount;
+  if (countLauncherEl) countLauncherEl.innerText = launcherCount;
+  if (countHybridEl) countHybridEl.innerText = hybridCount;
+}
+
+// Render Addons Cards Grid
+function renderAddons() {
+  const grid = document.getElementById('addons-grid');
+  const emptyEl = document.getElementById('addons-empty');
+  if (!grid) return;
+
+  grid.innerHTML = '';
+
+  let filtered = [...appState.addons];
+
+  // 1. Search filter
+  if (appState.addonSearchQuery) {
+    const q = appState.addonSearchQuery.toLowerCase();
+    filtered = filtered.filter(a =>
+      (a.name && a.name.toLowerCase().includes(q)) ||
+      (a.id && a.id.toLowerCase().includes(q)) ||
+      (a.targetGame && a.targetGame.toLowerCase().includes(q)) ||
+      (a.author && a.author.toLowerCase().includes(q))
+    );
+  }
+
+  // 2. Type filter
+  if (appState.addonFilter !== 'all') {
+    filtered = filtered.filter(a => a.type === appState.addonFilter);
+  }
+
+  // 3. Status filter
+  if (appState.addonStatusFilter === 'enabled') {
+    filtered = filtered.filter(a => a.enabled);
+  } else if (appState.addonStatusFilter === 'disabled') {
+    filtered = filtered.filter(a => !a.enabled);
+  }
+
+  if (filtered.length === 0) {
+    if (emptyEl) emptyEl.style.display = 'flex';
+    return;
+  } else {
+    if (emptyEl) emptyEl.style.display = 'none';
+  }
+
+  filtered.forEach(addon => {
+    const card = document.createElement('div');
+    card.className = `addon-card type-${addon.type} ${!addon.enabled ? 'disabled' : ''}`;
+
+    const safeName = escapeHtml(addon.name);
+    const safeId = escapeHtml(addon.id);
+    const safeVer = escapeHtml(addon.version || '1.0.0');
+    const safeAuthor = escapeHtml(addon.author || 'Community');
+    const safeDesc = escapeHtml(addon.description || 'No description provided.');
+    const iconClass = addon.icon || 'fa-solid fa-puzzle-piece';
+
+    // Type badge label & style
+    let typeBadgeText = 'Game Addon';
+    let typeBadgeIcon = 'fa-gamepad';
+    if (addon.type === 'launcher') {
+      typeBadgeText = 'Launcher Addon';
+      typeBadgeIcon = 'fa-bolt';
+    } else if (addon.type === 'hybrid') {
+      typeBadgeText = 'Hybrid Addon';
+      typeBadgeIcon = 'fa-wand-magic-sparkles';
+    }
+
+    // Target Game badge
+    let targetGameBadge = '';
+    if (addon.targetGame) {
+      targetGameBadge = `<span class="addon-target-badge"><i class="fa-solid fa-bullseye"></i> Game: ${escapeHtml(addon.targetGameTitle || addon.targetGame)}</span>`;
+    }
+
+    // Builtin badge
+    let builtinBadge = '';
+    if (addon.builtIn) {
+      builtinBadge = `<span class="addon-builtin-tag"><i class="fa-solid fa-shield-halved"></i> Built-in Core</span>`;
+    }
+
+    // Permission rows
+    let permsHtml = '';
+    if (addon.type === 'game') {
+      permsHtml = `
+        <div class="perm-row allowed"><i class="fa-solid fa-circle-check"></i> Scoped to Game: ${escapeHtml(addon.targetGameTitle || addon.targetGame || 'Target Game')}</div>
+        <div class="perm-row restricted"><i class="fa-solid fa-circle-xmark"></i> No global launcher modifications</div>
+      `;
+    } else if (addon.type === 'launcher') {
+      permsHtml = `
+        <div class="perm-row allowed"><i class="fa-solid fa-circle-check"></i> Full Launcher Access (Themes, UI, Navigation, Tabs)</div>
+        <div class="perm-row restricted"><i class="fa-solid fa-circle-info"></i> Global launcher scope (not single-game)</div>
+      `;
+    } else {
+      // hybrid
+      permsHtml = `
+        <div class="perm-row allowed"><i class="fa-solid fa-circle-check"></i> Full Launcher Access (Themes, UI, Navigation, Tabs)</div>
+        <div class="perm-row allowed"><i class="fa-solid fa-circle-check"></i> Dedicated Custom Game Launcher Hub</div>
+      `;
+    }
+
+    card.innerHTML = `
+      <div>
+        <div class="addon-card-header">
+          <div style="display: flex; gap: 0.85rem; min-width: 0; flex: 1;">
+            <div class="addon-icon-wrap">
+              <i class="${escapeHtml(iconClass)}"></i>
+            </div>
+            <div class="addon-header-info">
+              <div class="addon-title-row">
+                <span class="addon-title" title="${safeName}">${safeName}</span>
+                <span class="addon-version-tag">v${safeVer}</span>
+              </div>
+              <div class="addon-author">by ${safeAuthor}</div>
+            </div>
+          </div>
+
+          <!-- Toggle switch -->
+          <div class="addon-toggle-wrap ${addon.enabled ? 'active' : ''}" data-addon-id="${safeId}" title="${addon.enabled ? 'Click to disable addon' : 'Click to enable addon'}">
+            <span class="addon-toggle-label">${addon.enabled ? 'ON' : 'OFF'}</span>
+            <div class="addon-toggle-switch"></div>
+          </div>
+        </div>
+
+        <div class="addon-badges-row">
+          <span class="addon-type-badge ${addon.type}"><i class="fa-solid ${typeBadgeIcon}"></i> ${typeBadgeText}</span>
+          ${targetGameBadge}
+          ${builtinBadge}
+        </div>
+
+        <p class="addon-desc" style="margin-top: 0.75rem;">${safeDesc}</p>
+
+        <div class="addon-permissions-box" style="margin-top: 0.75rem;">
+          <div class="addon-perms-title"><i class="fa-solid fa-shield"></i> Addon Permissions</div>
+          <div class="addon-perms-list">
+            ${permsHtml}
+          </div>
+        </div>
+      </div>
+
+      <div class="addon-card-footer">
+        <div style="display: flex; gap: 0.5rem;">
+          <button class="secondary-btn btn-sm btn-addon-details" data-addon-id="${safeId}" title="View full manifest and details">
+            <i class="fa-solid fa-circle-info"></i> Details
+          </button>
+
+          ${(addon.type === 'game' || addon.type === 'hybrid') && addon.targetGame === 'minecraft' && addon.enabled ? `
+          <button class="primary-btn btn-sm btn-addon-mc-hub" title="Open Minecraft Hub">
+            <i class="fa-solid fa-cube"></i> Open Hub
+          </button>
+          ` : ''}
+
+          ${(addon.type === 'game' || addon.type === 'hybrid') && addon.targetGame === 'minecraft' && addon.enabled ? `
+          <button class="primary-btn btn-sm btn-addon-mc-hub" title="Open Minecraft Hub">
+            <i class="fa-solid fa-cube"></i> Open Hub
+          </button>
+          ` : ''}
+
+          ${(addon.type === 'game' || addon.type === 'hybrid') && addon.targetGame === 'roblox' && addon.enabled ? `
+          <button class="primary-btn btn-sm btn-addon-hub" style="background: linear-gradient(135deg, #e2231a, #ff334b) !important; color: #fff !important; border: none !important;" data-target-game="roblox" data-addon-id="${safeId}" title="Open Roblox Hub & Fast Launcher">
+            <i class="fa-solid fa-gamepad"></i> Open Roblox Hub
+          </button>
+          ` : ''}
+
+          ${(addon.type === 'game' || addon.type === 'hybrid') && addon.targetGame !== 'minecraft' && addon.targetGame !== 'roblox' && addon.enabled ? `
+          <button class="secondary-btn btn-sm btn-addon-hub" data-target-game="${escapeHtml(addon.targetGame)}" data-addon-id="${safeId}" title="Open Game Hub">
+            <i class="fa-solid fa-gamepad"></i> Game Hub
+          </button>
+          ` : ''}
+        </div>
+
+        <div>
+          ${!addon.builtIn ? `
+          <button class="icon-only-btn delete-btn btn-addon-uninstall" data-addon-id="${safeId}" title="Uninstall this addon">
+            <i class="fa-solid fa-trash-can"></i>
+          </button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+
+    // Attach Toggle Event
+    card.querySelector('.addon-toggle-wrap')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      sfx.play('click');
+      await handleToggleAddon(addon.id, !addon.enabled);
+    });
+
+    // Attach Details Event
+    card.querySelector('.btn-addon-details')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sfx.play('click');
+      openAddonDetailsModal(addon.id);
+    });
+
+    // Attach MC Hub Button Event
+    card.querySelector('.btn-addon-mc-hub')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      switchTab('minecraft');
+    });
+
+    // Attach Custom Game Hub Event
+    card.querySelector('.btn-addon-hub')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const targetGame = e.currentTarget.dataset.targetGame;
+      const hub = window.AntigravityGameAddonRegistry?.getGameHub(targetGame);
+      if (hub) {
+        openCustomGameHub(hub, { title: addon.targetGameTitle || targetGame, id: targetGame });
+      } else {
+        showToast(addon.name, `Game launcher hub for "${targetGame}" is ready.`, 'info');
+      }
+    });
+
+    // Attach Uninstall Event
+    card.querySelector('.btn-addon-uninstall')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await handleUninstallAddon(addon.id, addon.name);
+    });
+
+    grid.appendChild(card);
+  });
+}
+
+// Cleanup all disabled or uninstalled addon artifacts from the DOM & state
+function cleanupDisabledAddonArtifacts() {
+  const activeAddons = Array.isArray(appState.addons) ? appState.addons.filter(a => a.enabled) : [];
+  const activeIds = new Set(activeAddons.map(a => a.id));
+
+  // 1. Remove DOM elements tagged with data-addon-origin if their addon is no longer active
+  document.querySelectorAll('[data-addon-origin]').forEach(el => {
+    const origin = el.getAttribute('data-addon-origin');
+    if (!activeIds.has(origin)) {
+      el.remove();
+    }
+  });
+
+  // 2. Specific known elements & classes from starter/sample addons
+  if (!activeIds.has('cyber-neon-theme')) {
+    document.body.classList.remove('cyber-neon-active');
+    document.getElementById('badge-cyber-neon')?.remove();
+  }
+
+  if (!activeIds.has('retro-game-booster')) {
+    document.getElementById('retro-booster-widget')?.remove();
+  }
+
+  if (!activeIds.has('roblox-launcher')) {
+    document.getElementById('tab-game-hub-roblox-launcher')?.remove();
+  }
+
+  // 3. Remove custom navigation buttons or custom tabs from inactive addons
+  document.querySelectorAll('.custom-addon-nav-btn, .custom-addon-tab').forEach(el => {
+    const origin = el.getAttribute('data-addon-origin') || el.getAttribute('data-addon-id');
+    if (origin && !activeIds.has(origin)) {
+      el.remove();
+    }
+  });
+
+  // 4. Clean up Game Addon Registry hubs for inactive addons
+  if (window.AntigravityGameAddonRegistry && window.AntigravityGameAddonRegistry.hubs) {
+    for (const [key, hub] of window.AntigravityGameAddonRegistry.hubs.entries()) {
+      if (hub && hub.id && !activeIds.has(hub.id)) {
+        window.AntigravityGameAddonRegistry.hubs.delete(key);
+        console.log(`[ADDON RUNTIME] Cleaned up inactive game hub: "${key}"`);
+      }
+    }
+  }
+
+  // 5. Clean up inactive stylesheets
+  document.querySelectorAll('.addon-injected-style').forEach(el => {
+    const styleId = el.id.replace('addon-style-', '');
+    if (!activeIds.has(styleId)) {
+      el.remove();
+    }
+  });
+
+  // 6. If currently on a tab belonging to an uninstalled or disabled addon, switch to library
+  if (appState.activeTab.startsWith('game-hub-')) {
+    const hubId = appState.activeTab.replace('game-hub-', '');
+    if (!activeIds.has(hubId)) {
+      switchTab('library');
+    }
+  }
+}
+
+// Toggle addon state
+async function handleToggleAddon(addonId, enable) {
+  try {
+    const res = await window.api.addons.toggle(addonId, enable);
+    if (res.success) {
+      showToast(
+        res.enabled ? 'Addon Enabled' : 'Addon Disabled',
+        `"${res.addon?.name || addonId}" is now ${res.enabled ? 'active' : 'turned off'}.`,
+        res.enabled ? 'success' : 'warning',
+        2500
+      );
+      await loadAddons();
+      cleanupDisabledAddonArtifacts();
+      await loadActiveAddonClientScripts();
+    } else {
+      showToast('Toggle Failed', res.error || 'Could not update addon state.', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// Uninstall Addon
+async function handleUninstallAddon(addonId, addonName) {
+  if (!confirm(`Are you sure you want to uninstall the addon "${addonName}"?\nThis will completely remove its files from your addons directory.`)) {
+    return;
+  }
+
+  try {
+    const res = await window.api.addons.uninstall(addonId);
+    if (res.success) {
+      showToast('Addon Uninstalled', `"${addonName}" has been removed.`, 'info', 3000);
+      await loadAddons();
+      cleanupDisabledAddonArtifacts();
+      await loadActiveAddonClientScripts();
+    } else {
+      showToast('Uninstall Failed', res.error || 'Could not remove addon.', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// Load and inject active client scripts and CSS
+async function loadActiveAddonClientScripts() {
+  if (!window.api?.addons) return;
+  try {
+    // Clean up any disabled addon DOM artifacts and styles first
+    cleanupDisabledAddonArtifacts();
+
+    const payload = await window.api.addons.getActiveClientScripts();
+
+    // 1. Inject or update stylesheets
+    document.querySelectorAll('.addon-injected-style').forEach(el => el.remove());
+    if (Array.isArray(payload.styles)) {
+      payload.styles.forEach(item => {
+        const styleEl = document.createElement('style');
+        styleEl.id = `addon-style-${item.addonId}`;
+        styleEl.className = 'addon-injected-style';
+        styleEl.textContent = item.css;
+        document.head.appendChild(styleEl);
+      });
+    }
+
+    // 2. Execute active renderer scripts safely
+    if (Array.isArray(payload.scripts)) {
+      payload.scripts.forEach(scriptObj => {
+        try {
+          const runScript = new Function(scriptObj.js);
+          runScript();
+          console.log(`[ADDON RUNTIME] Loaded renderer script for "${scriptObj.addonName}" (${scriptObj.addonType})`);
+        } catch (scriptErr) {
+          console.error(`[ADDON RUNTIME] Error in addon script "${scriptObj.addonId}":`, scriptErr);
+        }
+      });
+    }
+  } catch (err) {
+    console.error('[ADDON RUNTIME] Failed to load active client scripts:', err);
+  }
+}
+
+// Open Details Modal
+function openAddonDetailsModal(addonId) {
+  const addon = appState.addons.find(a => a.id === addonId);
+  if (!addon) return;
+
+  const titleEl = document.getElementById('addon-details-title');
+  const bodyEl = document.getElementById('addon-details-body');
+  const openFolderBtn = document.getElementById('btn-details-open-folder');
+
+  if (titleEl) titleEl.innerText = `${addon.name} (v${addon.version || '1.0.0'})`;
+
+  let typeBadgeClass = 'game';
+  let typeBadgeLabel = 'Game Addon';
+  if (addon.type === 'launcher') {
+    typeBadgeClass = 'launcher';
+    typeBadgeLabel = 'Launcher Addon';
+  } else if (addon.type === 'hybrid') {
+    typeBadgeClass = 'hybrid';
+    typeBadgeLabel = 'Hybrid Addon';
+  }
+
+  if (bodyEl) {
+    bodyEl.innerHTML = `
+      <div style="display: flex; gap: 1rem; align-items: center; margin-bottom: 1.25rem;">
+        <div class="addon-icon-wrap" style="width: 52px; height: 52px; font-size: 1.6rem;">
+          <i class="${escapeHtml(addon.icon || 'fa-solid fa-puzzle-piece')}"></i>
+        </div>
+        <div>
+          <div style="font-size: 1.25rem; font-weight: 800; color: #fff;">${escapeHtml(addon.name)}</div>
+          <div style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 2px;">
+            ID: <code style="font-family: var(--font-mono); color: #a7f3d0;">${escapeHtml(addon.id)}</code> &bull; Author: <strong>${escapeHtml(addon.author || 'Unknown')}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="addon-badges-row" style="margin-bottom: 1rem;">
+        <span class="addon-type-badge ${typeBadgeClass}"><i class="fa-solid fa-circle-dot"></i> ${typeBadgeLabel}</span>
+        ${addon.targetGame ? `<span class="addon-target-badge"><i class="fa-solid fa-gamepad"></i> Target: ${escapeHtml(addon.targetGameTitle || addon.targetGame)}</span>` : ''}
+        ${addon.builtIn ? `<span class="addon-builtin-tag"><i class="fa-solid fa-shield-halved"></i> Built-in Core</span>` : ''}
+        <span class="status-badge ${addon.enabled ? 'status-installed' : 'status-missing'}">${addon.enabled ? 'Active / Enabled' : 'Disabled'}</span>
+      </div>
+
+      <div class="form-group" style="margin-bottom: 1.25rem;">
+        <label>Description</label>
+        <p style="color: var(--text-secondary); line-height: 1.5; font-size: 0.9rem; margin: 0;">${escapeHtml(addon.description)}</p>
+      </div>
+
+      <div class="form-group" style="margin-bottom: 1.25rem;">
+        <label>Permissions & Boundary Matrix</label>
+        <div class="addon-permissions-box" style="padding: 1rem;">
+          <p style="margin-top: 0; color: #fff; font-weight: 600;">${escapeHtml(addon.permissions?.description || '')}</p>
+          <div class="addon-perms-list" style="gap: 0.5rem; margin-top: 0.5rem;">
+            <div class="perm-row ${addon.permissions?.canModifyGlobalLauncher ? 'allowed' : 'restricted'}">
+              <i class="fa-solid ${addon.permissions?.canModifyGlobalLauncher ? 'fa-circle-check' : 'fa-circle-xmark'}"></i>
+              <strong>Global Launcher Modifications:</strong> ${addon.permissions?.canModifyGlobalLauncher ? 'Granted (Themes, Sidebar Tabs, UI)' : 'Denied (Isolated from global launcher)'}
+            </div>
+            <div class="perm-row ${addon.permissions?.canModifyGamePage ? 'allowed' : 'restricted'}">
+              <i class="fa-solid ${addon.permissions?.canModifyGamePage ? 'fa-circle-check' : 'fa-circle-xmark'}"></i>
+              <strong>Game Page & Launch Hub:</strong> ${addon.permissions?.canModifyGamePage ? `Granted for "${addon.targetGameTitle || addon.targetGame || 'Specified Game'}"` : 'Not configured for game hubs'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Installed Files Location</label>
+        <input type="text" readonly class="modal-input" value="${escapeHtml(addon.addonDir || 'Built-in')}" style="font-family: var(--font-mono); font-size: 0.78rem;">
+      </div>
+    `;
+  }
+
+  if (openFolderBtn) {
+    openFolderBtn.onclick = () => {
+      window.api.addons.openFolder();
+    };
+  }
+
+  openModal(document.getElementById('modal-addon-details'));
+}
+
+// Setup Addon Manager Toolbar and Events
+function setupAddonManager() {
+  // Search input
+  const searchInput = document.getElementById('addon-search-input');
+  const searchClear = document.getElementById('addon-search-clear');
+
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      appState.addonSearchQuery = e.target.value.trim();
+      if (searchClear) searchClear.style.display = appState.addonSearchQuery ? 'block' : 'none';
+      renderAddons();
+    });
+  }
+
+  if (searchClear) {
+    searchClear.addEventListener('click', () => {
+      if (searchInput) searchInput.value = '';
+      appState.addonSearchQuery = '';
+      searchClear.style.display = 'none';
+      renderAddons();
+    });
+  }
+
+  // Type filter pills
+  document.querySelectorAll('.addon-toolbar .filter-pill').forEach(pill => {
+    pill.addEventListener('click', (e) => {
+      document.querySelectorAll('.addon-toolbar .filter-pill').forEach(p => p.classList.remove('active'));
+      const target = e.currentTarget;
+      target.classList.add('active');
+      appState.addonFilter = target.dataset.addonFilter || 'all';
+      renderAddons();
+    });
+  });
+
+  // Status dropdown filter
+  const statusFilter = document.getElementById('addon-status-filter');
+  if (statusFilter) {
+    statusFilter.addEventListener('change', (e) => {
+      appState.addonStatusFilter = e.target.value;
+      renderAddons();
+    });
+  }
+
+  // Action Buttons
+  document.getElementById('btn-install-addon-zip')?.addEventListener('click', async () => {
+    sfx.play('click');
+    try {
+      const res = await window.api.addons.installZip();
+      if (res.canceled) return;
+      if (res.success) {
+        showToast('Addon Installed!', res.message || 'Addon package installed successfully.', 'success', 3500);
+        await loadAddons();
+        await loadActiveAddonClientScripts();
+      } else {
+        showToast('Installation Failed', res.error || 'Could not install addon package.', 'error', 4000);
+      }
+    } catch (e) {
+      showToast('Error', e.message, 'error');
+    }
+  });
+
+  document.getElementById('btn-install-addon-folder')?.addEventListener('click', async () => {
+    sfx.play('click');
+    try {
+      const res = await window.api.addons.installFolder();
+      if (res.canceled) return;
+      if (res.success) {
+        showToast('Addon Installed!', res.message || 'Addon folder installed successfully.', 'success', 3500);
+        await loadAddons();
+        await loadActiveAddonClientScripts();
+      } else {
+        showToast('Installation Failed', res.error || 'Could not install folder.', 'error', 4000);
+      }
+    } catch (e) {
+      showToast('Error', e.message, 'error');
+    }
+  });
+
+  document.getElementById('btn-open-addons-folder')?.addEventListener('click', async () => {
+    sfx.play('click');
+    await window.api.addons.openFolder();
+  });
+
+  document.getElementById('btn-open-create-addon-modal')?.addEventListener('click', () => {
+    sfx.play('click');
+    openCreateAddonModal();
+  });
+
+  setupCreateAddonModalEvents();
+}
+
+// Setup Create Addon Wizard Modal
+function setupCreateAddonModalEvents() {
+  const nameInput = document.getElementById('template-addon-name');
+  const idInput = document.getElementById('template-addon-id');
+  const targetGameGroup = document.getElementById('group-target-game');
+  const targetGameStar = document.getElementById('target-game-required-star');
+
+  // Auto populate ID from Name
+  if (nameInput && idInput) {
+    nameInput.addEventListener('input', (e) => {
+      const slug = e.target.value.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/^-+|-+$/g, '');
+      idInput.placeholder = slug || 'e.g. my-custom-addon';
+    });
+  }
+
+  // Type Radio Option Selectors
+  document.querySelectorAll('.addon-type-option').forEach(option => {
+    option.addEventListener('click', (e) => {
+      document.querySelectorAll('.addon-type-option').forEach(o => o.classList.remove('active'));
+      option.classList.add('active');
+      const radio = option.querySelector('input[type="radio"]');
+      if (radio) radio.checked = true;
+
+      const val = radio?.value;
+      if (val === 'launcher') {
+        if (targetGameStar) targetGameStar.style.display = 'none';
+      } else {
+        if (targetGameStar) targetGameStar.style.display = 'inline';
+      }
+    });
+  });
+
+  // Confirm Create Button
+  document.getElementById('btn-confirm-create-addon')?.addEventListener('click', async () => {
+    const name = document.getElementById('template-addon-name')?.value.trim();
+    const customId = document.getElementById('template-addon-id')?.value.trim();
+    const typeRadio = document.querySelector('input[name="addon-type-radio"]:checked');
+    const type = typeRadio ? typeRadio.value : 'game';
+    const targetGame = document.getElementById('template-target-game')?.value.trim();
+    const author = document.getElementById('template-addon-author')?.value.trim();
+    const desc = document.getElementById('template-addon-desc')?.value.trim();
+
+    if (!name) {
+      showToast('Missing Name', 'Please specify a display name for your addon.', 'warning');
+      return;
+    }
+
+    if (type === 'game' && !targetGame) {
+      showToast('Target Game Required', 'A Game Addon requires specifying the game identifier it is created for.', 'warning');
+      return;
+    }
+
+    const res = await window.api.addons.createTemplate({
+      name,
+      id: customId || '',
+      type,
+      targetGame,
+      author: author || 'Community Developer',
+      description: desc || `Custom ${type} addon for Antigravity.`
+    });
+
+    if (res.success) {
+      closeActiveModal();
+      showToast('Addon Created!', res.message || 'Template created successfully in addons folder.', 'success', 3500);
+      await loadAddons();
+      await loadActiveAddonClientScripts();
+    } else {
+      showToast('Creation Failed', res.error || 'Could not create template.', 'error', 3500);
+    }
+  });
+}
+
+function openCreateAddonModal() {
+  const nameInput = document.getElementById('template-addon-name');
+  const idInput = document.getElementById('template-addon-id');
+  const targetGameInput = document.getElementById('template-target-game');
+  const authorInput = document.getElementById('template-addon-author');
+  const descInput = document.getElementById('template-addon-desc');
+
+  if (nameInput) nameInput.value = '';
+  if (idInput) idInput.value = '';
+  if (targetGameInput) targetGameInput.value = '';
+  if (authorInput) authorInput.value = '';
+  if (descInput) descInput.value = '';
+
+  document.querySelectorAll('.addon-type-option').forEach(o => o.classList.remove('active'));
+  document.getElementById('type-option-game')?.classList.add('active');
+  const defaultRadio = document.querySelector('input[name="addon-type-radio"][value="game"]');
+  if (defaultRadio) defaultRadio.checked = true;
+
+  openModal(document.getElementById('modal-create-addon'));
+}
+
 
 
 

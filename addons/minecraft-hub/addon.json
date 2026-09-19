@@ -1,0 +1,19 @@
+{
+  "id": "minecraft-hub",
+  "name": "Minecraft Hub & Launcher",
+  "version": "8.0.0",
+  "type": "game",
+  "targetGame": "minecraft",
+  "targetGameTitle": "Minecraft",
+  "author": "Antigravity Core",
+  "description": "Complete Minecraft launcher ecosystem featuring instance isolation, Modrinth mod browser, 1-click .mrpack installer, offline skin station, and multi-accounts.",
+  "icon": "fa-solid fa-cube text-success",
+  "builtIn": true,
+  "enabled": true,
+  "permissions": {
+    "scope": "game",
+    "canModifyGlobalLauncher": false,
+    "canModifyGamePage": true,
+    "description": "Dedicated Game Addon scoped to Minecraft game page, instance manager, and launch settings. Cannot modify global launcher layout."
+  }
+}

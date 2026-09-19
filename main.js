@@ -8,9 +8,13 @@ const { createExtractorFromFile } = require('node-unrar-js');
 const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 const MinecraftService = require('./minecraft-service');
 const GameScanner = require('./game-scanner');
+const AddonManager = require('./addon-manager');
+const RobloxService = require('./roblox-service');
 
 let minecraftService = null;
 let gameScanner = null;
+let addonManager = null;
+let robloxService = null;
 
 const GITHUB_REPO_OWNER = 'maxmuestar';
 const GITHUB_REPO_NAME = 'Antigravity';
@@ -619,11 +623,15 @@ function initPaths() {
 
   minecraftService = new MinecraftService(userDataDir);
   gameScanner = new GameScanner(coversDir);
+  addonManager = new AddonManager(userDataDir, appRootDir);
+  robloxService = new RobloxService(userDataDir, appRootDir);
 
   console.log('[STORAGE] App root:', appRootDir);
   console.log('[STORAGE] Data folder:', userDataDir);
   console.log('[MINECRAFT] Folder:', minecraftService.mcDir);
+  console.log('[ROBLOX] Dedicated folder:', robloxService.robloxDir);
   console.log('[SCANNER] Ready with coversDir:', coversDir);
+  console.log('[ADDONS] Initialized with', addonManager.addons.length, 'discovered addons');
 }
 
 function getFilesRecursively(dir, filesList = []) {
@@ -2335,11 +2343,30 @@ ipcMain.handle('apply-app-update-and-restart', () => {
 });
 
 ipcMain.handle('open-external-url', async (event, url) => {
-  if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
-    shell.openExternal(url);
-    return { success: true };
+  if (!url) return { success: false, error: 'No URL provided' };
+  try {
+    const lower = String(url).toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://') || lower.startsWith('roblox://') || lower.startsWith('steam://') || lower.startsWith('discord://')) {
+      await shell.openExternal(url);
+      return { success: true };
+    }
+    const parsed = new URL(url);
+    if (['https:', 'http:', 'roblox:', 'steam:'].includes(parsed.protocol)) {
+      await shell.openExternal(url);
+      return { success: true };
+    }
+    return { success: false, error: 'Disallowed URL protocol' };
+  } catch (err) {
+    if (String(url).startsWith('roblox://') || String(url).startsWith('https://') || String(url).startsWith('http://')) {
+      try {
+        await shell.openExternal(url);
+        return { success: true };
+      } catch (e) {
+        return { success: false, error: e.message };
+      }
+    }
+    return { success: false, error: err.message };
   }
-  return { success: false, error: 'Invalid URL' };
 });
 
 // --- Minecraft Launcher IPC Handlers ---
@@ -2558,4 +2585,141 @@ ipcMain.handle('import-launcher-games', async (event, selectedGames) => {
   }
   return result;
 });
+
+// ==========================================
+// Addon Manager IPC Handlers
+// ==========================================
+ipcMain.handle('addons-get-all', () => {
+  if (!addonManager) addonManager = new AddonManager(userDataDir, appRootDir);
+  return addonManager.refreshAddons();
+});
+
+ipcMain.handle('addons-toggle', (event, { addonId, enable }) => {
+  if (!addonManager) addonManager = new AddonManager(userDataDir, appRootDir);
+  const result = addonManager.toggleAddon(addonId, enable);
+  if (mainWindow) {
+    mainWindow.webContents.send('addons-updated', addonManager.refreshAddons());
+  }
+  return result;
+});
+
+ipcMain.handle('addons-install-zip', async () => {
+  if (!addonManager) addonManager = new AddonManager(userDataDir, appRootDir);
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Install Antigravity Addon Package',
+    buttonLabel: 'Install Addon',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Antigravity Addon Archive (*.zip, *.addon)', extensions: ['zip', 'addon'] },
+      { name: 'All Files', extensions: ['*'] }
+    ]
+  });
+
+  if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+    return { canceled: true };
+  }
+
+  const installRes = await addonManager.installFromZip(result.filePaths[0]);
+  if (mainWindow) {
+    mainWindow.webContents.send('addons-updated', addonManager.refreshAddons());
+  }
+  return installRes;
+});
+
+ipcMain.handle('addons-install-folder', async () => {
+  if (!addonManager) addonManager = new AddonManager(userDataDir, appRootDir);
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Install Unpacked Addon Folder',
+    buttonLabel: 'Select Addon Folder',
+    properties: ['openDirectory']
+  });
+
+  if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+    return { canceled: true };
+  }
+
+  const installRes = await addonManager.installFromFolder(result.filePaths[0]);
+  if (mainWindow) {
+    mainWindow.webContents.send('addons-updated', addonManager.refreshAddons());
+  }
+  return installRes;
+});
+
+ipcMain.handle('addons-uninstall', (event, addonId) => {
+  if (!addonManager) addonManager = new AddonManager(userDataDir, appRootDir);
+  const result = addonManager.uninstallAddon(addonId);
+  if (mainWindow) {
+    mainWindow.webContents.send('addons-updated', addonManager.refreshAddons());
+  }
+  return result;
+});
+
+ipcMain.handle('addons-open-folder', async () => {
+  if (!addonManager) addonManager = new AddonManager(userDataDir, appRootDir);
+  try {
+    await shell.openPath(addonManager.userAddonsDir);
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('addons-create-template', (event, templateData) => {
+  if (!addonManager) addonManager = new AddonManager(userDataDir, appRootDir);
+  const result = addonManager.createAddonTemplate(templateData);
+  if (mainWindow) {
+    mainWindow.webContents.send('addons-updated', addonManager.refreshAddons());
+  }
+  return result;
+});
+
+ipcMain.handle('addons-get-active-client-scripts', () => {
+  if (!addonManager) addonManager = new AddonManager(userDataDir, appRootDir);
+  return addonManager.getActiveClientPayload();
+});
+
+ipcMain.handle('addons-save-settings', (event, { addonId, settings }) => {
+  if (!addonManager) addonManager = new AddonManager(userDataDir, appRootDir);
+  return addonManager.saveAddonSettings(addonId, settings);
+});
+
+
+// ==========================================
+// Roblox Service IPC Handlers
+// ==========================================
+ipcMain.handle('roblox-get-status', () => {
+  if (!robloxService) robloxService = new RobloxService(userDataDir, appRootDir);
+  return robloxService.getStatus();
+});
+
+ipcMain.handle('roblox-download', async (event, { type = 'bloxstrap' } = {}) => {
+  if (!robloxService) robloxService = new RobloxService(userDataDir, appRootDir);
+  try {
+    const result = await robloxService.downloadInstaller(type, (progress) => {
+      if (mainWindow) {
+        mainWindow.webContents.send('roblox-download-progress', progress);
+      }
+    });
+    return result;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('roblox-run-installer', (event, { installerPath } = {}) => {
+  if (!robloxService) robloxService = new RobloxService(userDataDir, appRootDir);
+  return robloxService.runInstaller(installerPath);
+});
+
+ipcMain.handle('roblox-launch', (event, { placeId, launchPath } = {}) => {
+  if (!robloxService) robloxService = new RobloxService(userDataDir, appRootDir);
+  return robloxService.launch({ placeId, launchPath });
+});
+
+ipcMain.handle('roblox-open-folder', async () => {
+  if (!robloxService) robloxService = new RobloxService(userDataDir, appRootDir);
+  return robloxService.openFolder();
+});
+
+
 
