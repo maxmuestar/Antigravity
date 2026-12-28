@@ -1,0 +1,64 @@
+! Antigravity extra filter list
+! Curated on top of the prebuilt Ghostery lists: hosts that keep slipping
+! through, plus YouTube surfaces. Kept small and ad-only so nothing legit breaks.
+
+! --- ad delivery / widget hosts ---
+||cdn.taboola.com^
+||trc.taboola.com^
+||widgets.outbrain.com^
+||cdn.outbrain.com^
+||odb.outbrain.com^
+||static.criteo.net^
+||sslwidget.criteo.com^
+||dis.criteo.com^
+||gum.criteo.com^
+||cdn.adform.net^
+||track.adform.net^
+||sb.scorecardresearch.com^
+||b.scorecardresearch.com^
+||cdn.doubleverify.com^
+||tps.doubleverify.com^
+||static.adsafeprotected.com^
+||cdn.adsafeprotected.com^
+||ads.pubmatic.com^
+||ib.adnxs.com^
+||prebid.adnxs.com^
+||ads.rubiconproject.com^
+||cdn.quantumdex.io^
+||googleads.g.doubleclick.net^
+||tpc.googlesyndication.com^
+||cdn.mxpnl.com^
+||js.hs-scripts.com^
+||cdn.branch.io^
+||script.hotjar.com^
+||static.hotjar.com^
+||bat.bing.com^
+||connect.facebook.net/en_US/fbevents.js
+||cdn.onesignal.com^
+||static.chartbeat.com^
+||ping.chartbeat.net^
+||cdn.cxense.com^
+
+! --- YouTube ad surfaces (network) ---
+||youtube.com/api/stats/ads
+||youtube.com/pagead/
+||youtube.com/ptracking
+||youtube.com/get_video_info?*adformat=*
+
+! --- YouTube ad surfaces (cosmetic) ---
+youtube.com##.ytp-ad-overlay-container
+youtube.com##.ytp-ad-image-overlay
+youtube.com##.ytp-ad-text-overlay
+youtube.com##ytd-display-ad-renderer
+youtube.com##ytd-promoted-sparkles-web-renderer
+youtube.com##ytd-promoted-video-renderer
+youtube.com##ytd-in-feed-ad-layout-renderer
+youtube.com##ytd-banner-promo-renderer
+youtube.com##ytd-statement-banner-renderer
+youtube.com##ytd-player-legacy-desktop-watch-ads-renderer
+youtube.com##ytd-action-companion-ad-renderer
+youtube.com##.ytd-companion-slot-renderer
+youtube.com##ytd-merch-shelf-renderer
+youtube.com###player-ads
+youtube.com###masthead-ad
+youtube.com###clarify-box ytd-info-panel-content-renderer:has(> #clr-button)

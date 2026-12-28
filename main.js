@@ -5,7 +5,8 @@ const https = require('https');
 const { spawn } = require('child_process');
 const AdmZip = require('adm-zip');
 const { createExtractorFromFile } = require('node-unrar-js');
-const { ElectronBlocker } = require('@ghostery/adblocker-electron');
+const { ElectronBlocker, fromElectronDetails } = require('@ghostery/adblocker-electron');
+const { NetworkFilter, CosmeticFilter } = require('@ghostery/adblocker');
 const MinecraftService = require('./minecraft-service');
 const GameScanner = require('./game-scanner');
 const AddonManager = require('./addon-manager');
@@ -1061,8 +1062,28 @@ function recoverUnregisteredGames() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Adblocking
+//
+// Blocking runs on the bundled Ghostery/`@ghostery/adblocker-electron` engine.
+// The optional Adblock Plus browser extension is only a convenience UI layer and
+// is never required for blocking, so a missing zip can no longer disable it.
+// ---------------------------------------------------------------------------
+
 let adblockExtensionId = null;
-let adblockWindow = null;
+
+// Ghostery's BlockingContext calls `ipcMain.handle()` for its cosmetic-filter
+// channels on every enable(). Electron throws when a channel is registered twice
+// and this app enables blocking on several sessions, so make re-registration safe.
+const registeredInvokeChannels = new Set();
+const nativeIpcMainHandle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = function (channel, listener) {
+  if (registeredInvokeChannels.has(channel)) {
+    try { ipcMain.removeHandler(channel); } catch (e) {}
+  }
+  registeredInvokeChannels.add(channel);
+  return nativeIpcMainHandle(channel, listener);
+};
 
 async function loadAdblockExtension() {
   // Use __dirname so the zip is found inside resources/app/ in packaged builds
@@ -1071,12 +1092,10 @@ async function loadAdblockExtension() {
   const extensionUnpackedPath = path.join(extensionsDir, 'cfhdojbkjhnklbpkdaibdccddilifddb', '4.43.1_0');
   const manifestPath = path.join(extensionUnpackedPath, 'manifest.json');
 
-  console.log('[EXTENSION] Checking for Adblock Plus at:', manifestPath);
-
   try {
     if (!fs.existsSync(manifestPath)) {
       if (!fs.existsSync(zipPath)) {
-        console.warn('[EXTENSION] Extension zip not found at:', zipPath);
+        console.log('[EXTENSION] Adblock Plus zip not bundled - native blocker handles ads.');
         return;
       }
       console.log('[EXTENSION] Extracting Adblock Plus zip...');
@@ -1091,7 +1110,6 @@ async function loadAdblockExtension() {
       try {
         const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
         if (manifest.minimum_chrome_version) {
-          console.log('[EXTENSION] Patching minimum_chrome_version from', manifest.minimum_chrome_version);
           manifest.minimum_chrome_version = '100.0';
           fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8');
         }
@@ -1102,86 +1120,598 @@ async function loadAdblockExtension() {
       const ext = await session.defaultSession.loadExtension(extensionUnpackedPath, { allowFileAccess: true });
       adblockExtensionId = ext.id;
       console.log('[EXTENSION] Successfully loaded extension:', ext.name, 'ID:', ext.id);
-    } else {
-      console.error('[EXTENSION] Manifest file missing even after extraction attempt.');
     }
   } catch (err) {
     console.error('[EXTENSION] Failed to load Adblock Plus extension:', err);
   }
 }
 
+// Bump when the serialized engine format changes so stale caches are discarded.
+const ADBLOCK_CACHE_VERSION = 3;
+
+// Extra, hand-curated filters on top of the prebuilt lists (ad-only, kept small).
+const EXTRA_FILTERS_PATH = path.join(__dirname, 'adblock-extra.txt');
+
+function applyExtraFilters(blocker) {
+  try {
+    if (!fs.existsSync(EXTRA_FILTERS_PATH)) return blocker;
+    const network = [];
+    const cosmetic = [];
+    for (const rawLine of fs.readFileSync(EXTRA_FILTERS_PATH, 'utf-8').split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('!') || line.startsWith('[')) continue;
+      if (line.includes('##') || line.includes('#@#')) cosmetic.push(line);
+      else network.push(line);
+    }
+    const newNetworkFilters = network.map((l) => NetworkFilter.parse(l)).filter(Boolean);
+    const newCosmeticFilters = cosmetic.map((l) => CosmeticFilter.parse(l)).filter(Boolean);
+    if (!newNetworkFilters.length && !newCosmeticFilters.length) return blocker;
+    blocker.update({ newNetworkFilters, newCosmeticFilters });
+    console.log(`[ADBLOCK] Extra filters applied: ${newNetworkFilters.length} network, ${newCosmeticFilters.length} cosmetic.`);
+  } catch (err) {
+    console.error('[ADBLOCK] Could not apply extra filters:', err.message);
+  }
+  return blocker;
+}
+
 let blockerInstance = null;
+let blockerLoadPromise = null;
 let adblockGlobalEnabled = true;
 const whitelistedDomains = new Set();
 let blockedRequestsCount = 0;
 let blockedTrackersCount = 0;
 const adblockActiveSessions = new Set();
 
-async function enableAdblocking(sessionInstance) {
+const adblockCachePath = () => path.join(userDataDir, `adblocker-v${ADBLOCK_CACHE_VERSION}.bin`);
+const adblockSettingsPath = () => path.join(userDataDir, 'adblock-settings.json');
+
+function normalizeDomain(domain) {
+  return String(domain || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .replace(/\/.*$/, '');
+}
+
+function loadAdblockSettings() {
   try {
-    // Polyfill registerPreloadScript if it's missing (e.g. Electron < 32)
-    if (sessionInstance && !sessionInstance.registerPreloadScript) {
-      console.log('[ADBLOCK] Polyfilling registerPreloadScript on session');
-      sessionInstance.registerPreloadScript = function (preloadPath) {
-        try {
-          const actualPath = (preloadPath && typeof preloadPath === 'object') ? preloadPath.filePath : preloadPath;
-          if (!actualPath || typeof actualPath !== 'string') {
-            console.warn('[ADBLOCK] Invalid preloadPath:', preloadPath);
-            return;
-          }
-          const preloads = this.getPreloads() || [];
-          if (!preloads.includes(actualPath)) {
-            this.setPreloads([...preloads, actualPath]);
-          }
-        } catch (err) {
-          console.error('[ADBLOCK] Failed to set preloads:', err);
-        }
-      };
-    }
-
-    const cachePath = path.join(userDataDir, 'adblocker.bin');
-
-    if (!blockerInstance) {
-      if (fs.existsSync(cachePath)) {
-        console.log('[ADBLOCK] Loading native adblocker from cache...');
-        const buffer = fs.readFileSync(cachePath);
-        blockerInstance = ElectronBlocker.deserialize(buffer);
-      } else {
-        console.log('[ADBLOCK] Fetching native adblocker lists from remote...');
-        blockerInstance = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch);
-        fs.writeFileSync(cachePath, blockerInstance.serialize());
-        console.log('[ADBLOCK] Adblocker cache saved.');
+    if (!fs.existsSync(adblockSettingsPath())) return;
+    const saved = JSON.parse(fs.readFileSync(adblockSettingsPath(), 'utf-8'));
+    if (typeof saved.globalEnabled === 'boolean') adblockGlobalEnabled = saved.globalEnabled;
+    if (Array.isArray(saved.whitelist)) {
+      for (const domain of saved.whitelist) {
+        const clean = normalizeDomain(domain);
+        if (clean) whitelistedDomains.add(clean);
       }
-
-      blockerInstance.on('request-blocked', () => {
-        blockedRequestsCount++;
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('adblock-stats-updated', {
-            blockedRequests: blockedRequestsCount,
-            blockedTrackers: blockedTrackersCount
-          });
-        }
-      });
-
-      blockerInstance.on('request-redirected', () => {
-        blockedTrackersCount++;
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('adblock-stats-updated', {
-            blockedRequests: blockedRequestsCount,
-            blockedTrackers: blockedTrackersCount
-          });
-        }
-      });
-    }
-
-    adblockActiveSessions.add(sessionInstance);
-    if (adblockGlobalEnabled) {
-      blockerInstance.enableBlockingInSession(sessionInstance);
-      console.log('[ADBLOCK] Enabled native ad-blocking for session.');
     }
   } catch (err) {
-    console.error('[ADBLOCK] Failed to initialize native blocker:', err);
+    console.error('[ADBLOCK] Could not read settings:', err.message);
   }
+}
+
+function saveAdblockSettings() {
+  try {
+    fs.writeFileSync(adblockSettingsPath(), JSON.stringify({
+      globalEnabled: adblockGlobalEnabled,
+      whitelist: [...whitelistedDomains]
+    }, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('[ADBLOCK] Could not persist settings:', err.message);
+  }
+}
+
+let statsFlushTimer = null;
+function notifyAdblockStats() {
+  if (statsFlushTimer) return;
+  statsFlushTimer = setTimeout(() => {
+    statsFlushTimer = null;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('adblock-stats-updated', {
+        blockedRequests: blockedRequestsCount,
+        blockedTrackers: blockedTrackersCount
+      });
+    }
+  }, 250);
+}
+
+// Host of the page a request belongs to. Main-frame navigations use their own
+// target URL, sub-resources use their top frame (or referrer) instead.
+function hostForRequestDetails(details) {
+  let candidate = '';
+  if (details.resourceType === 'mainFrame') {
+    candidate = details.url;
+  } else {
+    try {
+      candidate = details.frame && details.frame.top ? details.frame.top.url : '';
+    } catch (e) {
+      candidate = '';
+    }
+    if (!candidate) candidate = details.referrer || '';
+  }
+  try {
+    return normalizeDomain(new URL(candidate).hostname);
+  } catch (e) {
+    return '';
+  }
+}
+
+function isRequestWhitelisted(details) {
+  if (!adblockGlobalEnabled) return true;
+  const host = hostForRequestDetails(details);
+  if (!host) return false;
+  if (whitelistedDomains.has(host)) return true;
+  // Also honour "www."-less / subdomain entries like `example.com`
+  for (const domain of whitelistedDomains) {
+    if (host.endsWith(`.${domain}`)) return true;
+  }
+  return false;
+}
+
+// Whitelisting is enforced by wrapping the engine's two webRequest entry points,
+// because Electron allows only one listener per webRequest event and the engine
+// already owns them.
+function makeBlockerSiteAware(blocker) {
+  if (blocker.__siteAware) return blocker;
+
+  const originalBeforeRequest = blocker.onBeforeRequest.bind(blocker);
+  const originalHeadersReceived = blocker.onHeadersReceived.bind(blocker);
+  const originalInjectCosmetic = blocker.onInjectCosmeticFilters.bind(blocker);
+
+  blocker.onBeforeRequest = (details, callback) => {
+    if (isRequestWhitelisted(details)) return callback({});
+    return originalBeforeRequest(details, callback);
+  };
+
+  blocker.onHeadersReceived = (details, callback) => {
+    if (isRequestWhitelisted(details)) return callback({});
+    return originalHeadersReceived(details, callback);
+  };
+
+  blocker.onInjectCosmeticFilters = (event, url, msg) => {
+    if (!adblockGlobalEnabled) {
+      return Promise.resolve({ active: false, styles: [], scripts: [] });
+    }
+    let host = '';
+    try { host = normalizeDomain(new URL(url).hostname); } catch (e) {}
+    if (host && (whitelistedDomains.has(host) || [...whitelistedDomains].some((d) => host.endsWith(`.${d}`)))) {
+      return Promise.resolve({ active: false, styles: [], scripts: [] });
+    }
+    return originalInjectCosmetic(event, url, msg);
+  };
+
+  blocker.on('request-blocked', () => {
+    blockedRequestsCount++;
+    notifyAdblockStats();
+  });
+
+  blocker.on('request-redirected', () => {
+    blockedTrackersCount++;
+    notifyAdblockStats();
+  });
+
+  blocker.__siteAware = true;
+  return blocker;
+}
+
+async function ensureBlocker(forceRefresh = false) {
+  if (blockerInstance && !forceRefresh) return blockerInstance;
+  if (blockerLoadPromise && !forceRefresh) return blockerLoadPromise;
+
+  blockerLoadPromise = (async () => {
+    const cachePath = adblockCachePath();
+
+    if (!forceRefresh && fs.existsSync(cachePath)) {
+      try {
+        const cached = ElectronBlocker.deserialize(fs.readFileSync(cachePath));
+        if (cached && typeof cached.match === 'function') {
+          console.log('[ADBLOCK] Loaded filter lists from cache.');
+          return applyExtraFilters(makeBlockerSiteAware(cached));
+        }
+        console.warn('[ADBLOCK] Cache did not contain a usable engine - refetching.');
+      } catch (err) {
+        console.warn('[ADBLOCK] Cached filter lists unusable, refetching:', err.message);
+      }
+    }
+
+    console.log('[ADBLOCK] Downloading filter lists (ads, trackers, annoyances)...');
+    const fresh = await ElectronBlocker.fromPrebuiltFull(fetch);
+    // The extra filters are part of the cached engine, so a cache hit already
+    // contains them; on a fresh build they are added exactly once here.
+    applyExtraFilters(fresh);
+    try {
+      fs.writeFileSync(cachePath, fresh.serialize());
+      console.log('[ADBLOCK] Filter list cache saved.');
+    } catch (err) {
+      console.warn('[ADBLOCK] Could not cache filter lists:', err.message);
+    }
+    return makeBlockerSiteAware(fresh);
+  })();
+
+  try {
+    blockerInstance = await blockerLoadPromise;
+  } finally {
+    blockerLoadPromise = null;
+  }
+  return blockerInstance;
+}
+
+// ---------------------------------------------------------------------------
+// Cosmetic safety net
+//
+// The filter engine also injects cosmetic rules, but that path depends on a
+// preload bridge that can silently degrade. These two pieces run on their own so
+// a blocked ad script can never leave an empty 300x250 frame behind:
+//   * a conservative stylesheet for selectors that are always ad-only
+//   * a collapser that hides ad containers which ended up empty
+// ---------------------------------------------------------------------------
+
+const COSMETIC_AD_CSS = `
+ins.adsbygoogle:not([data-ad-status="filled"]),
+[id^="div-gpt-ad"],
+[id^="google_ads_iframe"],
+iframe[id^="google_ads_iframe"],
+iframe[id^="aswift_"],
+[aria-label="Advertisement"],
+[aria-label="advertisement"],
+.advertisement,
+.ad-banner,
+.ad-unit,
+.ad-placeholder,
+.trc_related_container,
+[class^="ob-widget"],
+[id^="outbrain_widget"],
+[id^="taboola-"],
+[id^="google_ads_iframe"] { display: none !important; }
+`;
+
+const COSMETIC_AD_SCRIPT = `(function () {
+  if (window.__agAdNet) return;
+  window.__agAdNet = true;
+
+  // An element counts as an ad slot when a class/id segment says so, and it is
+  // empty. Segment matching keeps "head-icon" out while still catching
+  // "topAdv", "ad-c-label" and "google_ads_iframe".
+  var TOKENS = ['ad', 'ads', 'adv', 'adbox', 'adslot', 'adspace', 'adunit', 'advert', 'adverts',
+    'advertisement', 'advertising', 'adcontainer', 'adwrapper', 'adsense', 'adsbygoogle',
+    'dfp', 'gpt', 'taboola', 'outbrain', 'criteo', 'sponsor', 'sponsored', 'adplaceholder'];
+  var LABEL = /^[s-–—[]()·|:.]*(ad|ads|adv|advert|adverts|advertisement|advertising|anzeige|anzeigen|werbung|reclame|advertentie|publicite|publicité|publicidad|sponsored|sponsored links?)[s-–—[]()·|:.]*$/i;
+  var FLAG = 'data-ag-empty-ad';
+  var MEDIA = 'img,video,iframe,canvas,object,embed';
+  var MAX = 160;
+
+  function tokensOf(el) {
+    var className = el.className;
+    if (className && className.baseVal !== undefined) className = className.baseVal;
+    var raw = (className || '') + ' ' + (el.id || '');
+    if (!raw.trim()) return [];
+    return raw.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/);
+  }
+
+  function isAdSlot(el) {
+    var parts = tokensOf(el);
+    for (var i = 0; i < parts.length; i++) {
+      if (TOKENS.indexOf(parts[i]) !== -1) return true;
+    }
+    return false;
+  }
+
+  function hasMedia(el) {
+    var nodes = el.querySelectorAll(MEDIA);
+    for (var i = 0; i < nodes.length && i < 20; i++) {
+      var r = nodes[i].getBoundingClientRect();
+      if (r.width >= 20 && r.height >= 15) return true;
+    }
+    return false;
+  }
+
+  function restore(el) {
+    var prev = el.getAttribute(FLAG);
+    el.removeAttribute(FLAG);
+    if (prev === null) return;
+    if (prev === '') el.style.removeProperty('display');
+    else el.style.setProperty('display', prev, 'important');
+  }
+
+  // Standard ad creative sizes. A box with exactly these dimensions inside an
+  // ad-named container is nearly always a banner, even when it is filled with a
+  // first-party creative (which network filters can never see).
+  var AD_SIZES = [[300, 250], [728, 90], [970, 250], [970, 90], [160, 600], [300, 600], [320, 100], [320, 50], [234, 60], [336, 280], [120, 600]];
+
+  function isAdSize(w, h) {
+    for (var i = 0; i < AD_SIZES.length; i++) {
+      var s = AD_SIZES[i];
+      if (Math.abs(w - s[0]) <= 12 && Math.abs(h - s[1]) <= 12) return true;
+    }
+    return false;
+  }
+
+  function hasAdLabel(el) {
+    var nodes = el.querySelectorAll('span, div, p, small, em');
+    for (var i = 0; i < nodes.length && i < 8; i++) {
+      var t = (nodes[i].innerText || '').trim();
+      if (t && t.length <= 26 && LABEL.test(t)) return true;
+    }
+    return false;
+  }
+
+  function evaluate(el) {
+    if (!el || el.nodeType !== 1) return;
+    if (el === document.body || el === document.documentElement) return;
+    var r = el.getBoundingClientRect();
+    if (r.width < 15 || r.height < 8) return;
+    var slot = isAdSlot(el) || isAdSlot(el.parentElement || document.body);
+    if (!slot) {
+      if (el.hasAttribute(FLAG)) restore(el);
+      return;
+    }
+    var media = hasMedia(el);
+    var text = (el.innerText || '').trim();
+    var labelOnly = text.length === 0 || (text.length <= 26 && LABEL.test(text));
+    var hide = false;
+
+    if (!media) {
+      hide = labelOnly;
+    } else if (isAdSize(r.width, r.height)) {
+      hide = true;
+    } else if (hasAdLabel(el) && text.length <= 90) {
+      hide = true;
+    }
+
+    if (hide && !el.hasAttribute(FLAG)) {
+      el.setAttribute(FLAG, el.style.display || '');
+      el.style.setProperty('display', 'none', 'important');
+    } else if (!hide && el.hasAttribute(FLAG)) {
+      restore(el);
+    }
+  }
+
+  function sweep() {
+    var nodes = document.querySelectorAll('[class],[id],ins');
+    var seen = 0;
+    for (var i = 0; i < nodes.length && seen < MAX; i++) {
+      if (!isAdSlot(nodes[i])) continue;
+      seen++;
+      evaluate(nodes[i]);
+    }
+    // A box hidden earlier can fill up later (lazy ads, SPA swaps).
+    var flagged = document.querySelectorAll('[' + FLAG + ']');
+    for (var j = 0; j < flagged.length && j < 80; j++) evaluate(flagged[j]);
+  }
+
+  var timer = null;
+  function schedule() {
+    if (timer) return;
+    timer = setTimeout(function () { timer = null; try { sweep(); } catch (e) {} }, 550);
+  }
+
+  schedule();
+  setTimeout(schedule, 2500);
+  try {
+    new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) {}
+})();`;
+
+
+async function applyCosmeticAdHiding(contents) {
+  try {
+    if (contents.isDestroyed()) return;
+    const url = contents.getURL();
+    if (!/^https?:/i.test(url)) return;
+    let host = '';
+    try { host = normalizeDomain(new URL(url).hostname); } catch (e) {}
+    if (host && (whitelistedDomains.has(host) || [...whitelistedDomains].some((d) => host.endsWith(`.${d}`)))) return;
+    await contents.insertCSS(COSMETIC_AD_CSS);
+    await contents.executeJavaScript(COSMETIC_AD_SCRIPT, true);
+  } catch (err) {
+    // Cosmetic hiding is best effort - never let it break a navigation.
+  }
+}
+
+function polyfillSessionPreloads(sessionInstance) {
+  if (sessionInstance.registerPreloadScript) return;
+  console.log('[ADBLOCK] Applying registerPreloadScript polyfill for this Electron build.');
+  sessionInstance.registerPreloadScript = function (preloadPath) {
+    try {
+      const actualPath = (preloadPath && typeof preloadPath === 'object') ? preloadPath.filePath : preloadPath;
+      if (!actualPath || typeof actualPath !== 'string') return undefined;
+      const preloads = this.getPreloads() || [];
+      if (!preloads.includes(actualPath)) this.setPreloads([...preloads, actualPath]);
+      return actualPath;
+    } catch (err) {
+      console.error('[ADBLOCK] Failed to set preloads:', err.message);
+      return undefined;
+    }
+  };
+  sessionInstance.unregisterPreloadScript = function (id) {
+    try {
+      const preloads = this.getPreloads() || [];
+      const remaining = preloads.filter((p) => p !== id);
+      if (remaining.length !== preloads.length) this.setPreloads(remaining);
+    } catch (err) {
+      console.error('[ADBLOCK] Failed to remove preload:', err.message);
+    }
+  };
+}
+
+async function enableAdblocking(sessionInstance) {
+  if (!sessionInstance) return;
+  adblockActiveSessions.add(sessionInstance);
+  if (!adblockGlobalEnabled) return;
+
+  try {
+    polyfillSessionPreloads(sessionInstance);
+    const blocker = await ensureBlocker();
+    if (!blocker) return;
+    if (blocker.isBlockingEnabled(sessionInstance)) return;
+    blocker.enableBlockingInSession(sessionInstance);
+    console.log('[ADBLOCK] Blocking active for session.');
+  } catch (err) {
+    console.error('[ADBLOCK] Failed to enable blocking:', err.message);
+  }
+}
+
+function disableAdblockingEverywhere() {
+  if (!blockerInstance) return;
+  for (const sess of adblockActiveSessions) {
+    try {
+      if (blockerInstance.isBlockingEnabled(sess)) blockerInstance.disableBlockingInSession(sess);
+    } catch (err) {
+      console.error('[ADBLOCK] Failed to pause blocking:', err.message);
+    }
+  }
+}
+
+async function enableAdblockingEverywhere() {
+  let blocker = blockerInstance;
+  if (!blocker) {
+    try {
+      blocker = await ensureBlocker();
+    } catch (err) {
+      console.error('[ADBLOCK] Could not load filter lists:', err.message);
+      return;
+    }
+  }
+  if (!blocker) return;
+  for (const sess of adblockActiveSessions) {
+    try {
+      if (!blocker.isBlockingEnabled(sess)) blocker.enableBlockingInSession(sess);
+    } catch (err) {
+      console.error('[ADBLOCK] Failed to resume blocking:', err.message);
+    }
+  }
+}
+
+// Set ANTIGRAVITY_ADBLOCK_TEST=1 to exercise the blocking pipeline end-to-end.
+async function runAdblockSelfTest() {
+  const results = [];
+  const check = (name, ok, extra = '') => {
+    results.push({ name, ok });
+    console.log(`[SELFTEST] ${ok ? 'PASS' : 'FAIL'} - ${name}${extra ? ` (${extra})` : ''}`);
+  };
+
+  try {
+    const blocker = await ensureBlocker();
+    check('blocker engine created', !!blocker && typeof blocker.match === 'function');
+    check('engine reports network filters', blocker.config.loadNetworkFilters === true);
+    check('default session is blocking', blocker.isBlockingEnabled(session.defaultSession) === true);
+
+    const mainFrame = { url: 'https://www.example-news.com/story', resourceType: 'mainFrame', referrer: '' };
+    const subResource = {
+      url: 'https://cdn.tracker.example/px.gif',
+      resourceType: 'image',
+      referrer: 'https://www.example-news.com/story',
+      frame: { top: { url: 'https://www.example-news.com/story' } }
+    };
+    const adRequest = {
+      url: 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js',
+      resourceType: 'script',
+      referrer: 'https://www.example-news.com/story',
+      frame: { top: { url: 'https://www.example-news.com/story' } }
+    };
+
+    check('main frame not whitelisted initially', isRequestWhitelisted(mainFrame) === false);
+
+    whitelistedDomains.add('example-news.com');
+    check('main frame whitelisted by apex domain', isRequestWhitelisted(mainFrame) === true);
+    check('subresource inherits whitelisted top frame', isRequestWhitelisted(subResource) === true);
+
+    const before = blockedRequestsCount;
+    const callWrapper = (details) => new Promise((resolve) => blocker.onBeforeRequest(details, resolve));
+    const whileWhitelisted = await callWrapper(adRequest);
+    check('whitelisted ad request passes through', whileWhitelisted.cancel !== true && !whileWhitelisted.redirectURL);
+
+    whitelistedDomains.delete('example-news.com');
+    const whileUnlisted = await callWrapper(adRequest);
+    check('same ad request is cancelled without whitelist', whileUnlisted.cancel === true);
+    check('blocked request increments stats', blockedRequestsCount > before, `+${blockedRequestsCount - before}`);
+
+    const matched = blocker.match(fromElectronDetails(adRequest));
+    check('ad script is matched by filter lists', !!matched.match || !!matched.redirect, `redirect=${!!matched.redirect}`);
+
+    const beforeGlobalToggle = blockedRequestsCount;
+    adblockGlobalEnabled = false;
+    disableAdblockingEverywhere();
+    check('global pause detaches webRequest listener', blocker.isBlockingEnabled(session.defaultSession) === false);
+    check('requests pass while globally paused', isRequestWhitelisted(adRequest) === true);
+
+    adblockGlobalEnabled = true;
+    await enableAdblockingEverywhere();
+    check('global resume reattaches webRequest listener', blocker.isBlockingEnabled(session.defaultSession) === true);
+
+    check('stats counter is monotonic', blockedRequestsCount >= beforeGlobalToggle);
+
+    // Cosmetic-filter IPC must survive several enable() calls.
+    await enableAdblockingEverywhere();
+    check('second enable() on same session is idempotent', blocker.isBlockingEnabled(session.defaultSession) === true);
+
+    const upd = await ipcMain._invokeHandlers.get('update-adblock-filters')({ sender: null }, null);
+    check('filter list update succeeds', upd && upd.success === true, upd && upd.error);
+    check('blocking still active after update', blockerInstance.isBlockingEnabled(session.defaultSession) === true);
+
+    // Whitelist must round-trip through disk and normalise foreign input.
+    const toggleSite = ipcMain._invokeHandlers.get('toggle-adblock-site');
+    const added = await toggleSite({ sender: null }, 'https://WWW.Persist-Check.example/path?q=1');
+    check('site toggle normalises host', added && added.domain === 'persist-check.example', added && added.domain);
+    check('whitelist persisted to disk', fs.readFileSync(adblockSettingsPath(), 'utf-8').includes('persist-check.example'));
+    await toggleSite({ sender: null }, 'persist-check.example');
+    check('site toggle removes whitelist entry', whitelistedDomains.has('persist-check.example') === false);
+
+    // End-to-end: real requests through the real session pipeline must be blocked.
+    const adScripts = [
+      'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js',
+      'https://www.googletagmanager.com/gtm.js?id=GTM-TEST',
+      'https://www.google-analytics.com/analytics.js',
+      'https://static.criteo.net/js/ld/publishertag.js',
+      'https://cdn.taboola.com/libtrc/loader.js'
+    ];
+    const fixtureHtml = '<!DOCTYPE html><html><body><h1>ad test</h1>' +
+      adScripts.map((src) => `<script src="${src}"></script>`).join('') + '</body></html>';
+    const beforeCount = blockedRequestsCount;
+    const testWindow = new BrowserWindow({ show: false, webPreferences: { session: session.defaultSession } });
+    try {
+      await testWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(fixtureHtml));
+      await new Promise((r) => setTimeout(r, 5000));
+    } catch (e) {}
+    const gained = blockedRequestsCount - beforeCount;
+    check('real page requests are blocked', gained > 0, `blocked ${gained} of ${adScripts.length}`);
+    testWindow.destroy();
+
+    // Curated extra list must be part of the engine, not just on disk.
+    const extraHit = blocker.match(fromElectronDetails({
+      url: 'https://cdn.taboola.com/libtrc/unip/1234/tfa.js',
+      resourceType: 'script',
+      referrer: 'https://example-news.com/',
+      frame: { top: { url: 'https://example-news.com/' } }
+    }));
+    check('extra list blocks taboola loader', extraHit.match === true && !extraHit.redirect, JSON.stringify(extraHit));
+
+    const ytCosmetic = blocker.getCosmeticsFilters({
+      url: 'https://www.youtube.com/watch?v=abc',
+      hostname: 'www.youtube.com',
+      domain: 'youtube.com',
+      classes: [],
+      ids: [],
+      hrefs: [],
+      getBaseRules: true,
+      getInjectionRules: false,
+      getExtendedRules: false,
+      getRulesFromDOM: false,
+      getRulesFromHostname: true,
+      callerContext: 'self-test'
+    });
+    const ytStyle = (ytCosmetic.styles || '').indexOf('ytd-display-ad-renderer') !== -1;
+    check('extra list hides youtube display ads', ytStyle === true);
+
+    check('cosmetic safety net has rules', COSMETIC_AD_CSS.includes('.advertisement') && COSMETIC_AD_SCRIPT.includes('MutationObserver'));
+  } catch (err) {
+    check('self test crashed: ' + err.message, false);
+    console.error(err.stack);
+  }
+
+  const failed = results.filter((r) => !r.ok).length;
+  console.log(`[SELFTEST] ${results.length - failed}/${results.length} checks passed`);
+  setTimeout(() => app.quit(), 200);
 }
 
 function createWindow() {
@@ -1198,7 +1728,10 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
-      devTools: false
+      devTools: false,
+      // keep CSS animations, toasts and status timers alive while the window is
+      // covered or unfocused
+      backgroundThrottling: false
     }
   });
 
@@ -1288,7 +1821,7 @@ function handleDownloadItem(item) {
     if (state === 'completed') {
       console.log('[DOWNLOAD] Completed:', fileName, '-> processing...');
       const ext = path.extname(fileName).toLowerCase();
-      const processingStatus = ext === '.zip' || ext === '.rar' ? 'extracting' : 'processing';
+      const processingStatus = ARCHIVE_EXTS.includes(ext) ? 'extracting' : 'processing';
 
       mainWindow.webContents.send('download-progress', {
         id: downloadId,
@@ -1341,25 +1874,52 @@ try {
   console.warn('[EXTRACTION] 7z command-line tool is not available in PATH. Using JS fallbacks (AdmZip/node-unrar-js).');
 }
 
-function run7zExtraction(filePath, gameFolder, password = '') {
-  return new Promise((resolve, reject) => {
-    const pSwitch = password ? `-p"${password}"` : '-p""';
-    const cmd = `7z x "-o${gameFolder}" -y ${pSwitch} "${filePath}"`;
+const ARCHIVE_EXTS = ['.zip', '.rar', '.7z'];
 
-    console.log('[EXTRACTION] Running 7z command:', cmd);
-    exec(cmd, (err, stdout, stderr) => {
-      const output = (stdout || '') + '\n' + (stderr || '');
-      if (err) {
-        console.error('[EXTRACTION] 7z failed with code:', err.code);
-        if (output.includes('Wrong password') || output.includes('Wrong Password') || output.includes('password') || err.code === 2) {
-          reject({ type: 'password_required', message: 'Password required or incorrect' });
-        } else {
-          reject(new Error(stderr || stdout || '7z extraction failed'));
-        }
-      } else {
+function run7zExtraction(filePath, gameFolder, password = '') {
+  // Spawn with an argument array instead of a shell string: archive paths with
+  // spaces, commas, & or ^ used to break the quoted command, and a large
+  // archive overflowed exec()'s 1 MB buffer because 7z prints one line per file.
+  return new Promise((resolve, reject) => {
+    const args = ['x', '-o' + gameFolder, '-y', '-bso1', '-bsp1'];
+    args.push(password ? '-p' + password : '-p');
+    args.push(filePath);
+
+    console.log('[EXTRACTION] 7z', args.slice(0, -1).join(' '), '(archive hidden)');
+    const child = spawn('7z', args, { windowsHide: true });
+    // Close stdin right away: without a password 7z would otherwise wait for a
+    // prompt that never arrives, which looked like a frozen extraction.
+    try { child.stdin.end(); } catch (e) {}
+    let output = '';
+
+    const collect = (chunk) => {
+      const text = chunk.toString();
+      // Keep only the tail: enough for error classification, no memory growth.
+      output = (output + text).slice(-8192);
+    };
+    child.stdout.on('data', collect);
+    child.stderr.on('data', collect);
+
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
+
+    child.on('error', (err) => finish(reject, new Error('7z could not start: ' + err.message)));
+
+    child.on('close', (code) => {
+      if (code === 0) {
         console.log('[EXTRACTION] 7z extraction completed successfully.');
-        resolve(true);
+        return finish(resolve, true);
       }
+      console.error('[EXTRACTION] 7z failed with code:', code);
+      const looksEncrypted = /Wrong password|Enter password|Can not open encrypted|password/i.test(output);
+      if (looksEncrypted) return finish(reject, { type: 'password_required', message: 'Password required or incorrect' });
+      if (code === 2) return finish(reject, { type: 'password_required', message: 'Archive could not be opened' });
+      const detail = output.split(/\r?\n/).filter((l) => /ERROR|Error|Unsupported|Can not/i.test(l)).slice(-3).join(' ') || '7z extraction failed';
+      finish(reject, new Error(detail.trim()));
     });
   });
 }
@@ -1421,7 +1981,7 @@ async function processDownloadedFile(filePath, fileName, downloadId) {
       fs.mkdirSync(gameFolder, { recursive: true });
     }
 
-    if (ext === '.zip' || ext === '.rar') {
+    if (ARCHIVE_EXTS.includes(ext)) {
       try {
         await extractArchive(filePath, gameFolder, ext);
         
@@ -1569,6 +2129,7 @@ if (singleInstanceLock) {
   // App Initialization
   app.whenReady().then(async () => {
     initPaths(); // Must be first: sets up all writable paths
+    loadAdblockSettings();
     await loadAdblockExtension();
     await enableAdblocking(session.defaultSession);
     Menu.setApplicationMenu(null);
@@ -1583,6 +2144,10 @@ if (singleInstanceLock) {
         createWindow();
       }
     });
+
+    if (process.env.ANTIGRAVITY_ADBLOCK_TEST === '1') {
+      runAdblockSelfTest();
+    }
   });
 }
 
@@ -1598,6 +2163,16 @@ app.on('web-contents-created', (event, contents) => {
   });
 
   if (contents.getType() === 'webview') {
+    // Cosmetic safety net: hide obvious ad containers and collapse boxes that
+    // ended up empty. Runs on every navigation, independently of the filter
+    // engine, so a blocked script can never leave a blank 300x250 frame behind.
+    contents.on('did-finish-load', () => {
+      if (adblockGlobalEnabled) applyCosmeticAdHiding(contents);
+    });
+    contents.on('did-navigate-in-page', () => {
+      if (adblockGlobalEnabled) applyCosmeticAdHiding(contents);
+    });
+
     // Redirect new window / target=_blank to same webview
     contents.setWindowOpenHandler((details) => {
       const referrer = details.referrer && details.referrer.url
@@ -1618,14 +2193,17 @@ app.on('web-contents-created', (event, contents) => {
         handleDownloadItem(item);
       });
 
-      // Also load the Adblock extension into this webview's session if it differs from default
+      // Adblocking must be set up for every webview session, independent of the
+      // optional Adblock Plus extension.
+      if (contents.session !== session.defaultSession) {
+        enableAdblocking(contents.session);
+      }
       if (adblockExtensionId && contents.session !== session.defaultSession) {
         const extensionsDir = path.join(userDataDir, 'extensions');
         const extensionUnpackedPath = path.join(extensionsDir, 'cfhdojbkjhnklbpkdaibdccddilifddb', '4.43.1_0');
         contents.session.loadExtension(extensionUnpackedPath, { allowFileAccess: true }).catch(err => {
-          console.error('[EXTENSION] Failed to load extension into webview session:', err);
+          console.error('[EXTENSION] Failed to load extension into webview session:', err.message);
         });
-        enableAdblocking(contents.session);
       }
     }
   }
@@ -2210,60 +2788,65 @@ ipcMain.handle('get-adblock-status', (event, currentUrl) => {
   let hostname = '';
   try {
     if (currentUrl && currentUrl.startsWith('http')) {
-      hostname = new URL(currentUrl).hostname;
+      hostname = normalizeDomain(new URL(currentUrl).hostname);
     }
   } catch (e) {}
 
-  const isWhitelisted = hostname ? whitelistedDomains.has(hostname) : false;
+  const isWhitelisted = hostname ? (whitelistedDomains.has(hostname) || [...whitelistedDomains].some((d) => hostname.endsWith(`.${d}`))) : false;
   return {
     globalEnabled: adblockGlobalEnabled,
     currentSite: hostname || 'Local / Internal Page',
-    isSiteEnabled: !isWhitelisted,
+    isSiteEnabled: hostname ? !isWhitelisted : false,
     blockedRequests: blockedRequestsCount,
     blockedTrackers: blockedTrackersCount,
     totalBlocked: blockedRequestsCount + blockedTrackersCount
   };
 });
 
-ipcMain.handle('toggle-adblock-global', () => {
+ipcMain.handle('toggle-adblock-global', async () => {
   adblockGlobalEnabled = !adblockGlobalEnabled;
-  for (const sess of adblockActiveSessions) {
-    if (blockerInstance) {
-      if (adblockGlobalEnabled) {
-        blockerInstance.enableBlockingInSession(sess);
-      } else {
-        blockerInstance.disableBlockingInSession(sess);
-      }
-    }
+  saveAdblockSettings();
+  if (adblockGlobalEnabled) {
+    await enableAdblockingEverywhere();
+  } else {
+    disableAdblockingEverywhere();
   }
+  console.log('[ADBLOCK] Global blocking toggled to', adblockGlobalEnabled);
   return { success: true, globalEnabled: adblockGlobalEnabled };
 });
 
-ipcMain.handle('toggle-adblock-site', (event, domain) => {
-  if (!domain || domain.includes('Internal') || domain.includes('about:')) {
+ipcMain.handle('toggle-adblock-site', async (event, domain) => {
+  const host = normalizeDomain(domain);
+  if (!host || host === 'local' || host.includes('internal')) {
     return { success: false, error: 'Invalid domain' };
   }
-  if (whitelistedDomains.has(domain)) {
-    whitelistedDomains.delete(domain);
+
+  if (whitelistedDomains.has(host)) {
+    whitelistedDomains.delete(host);
   } else {
-    whitelistedDomains.add(domain);
+    whitelistedDomains.add(host);
   }
-  const isSiteEnabled = !whitelistedDomains.has(domain);
-  return { success: true, isSiteEnabled, domain };
+  saveAdblockSettings();
+
+  const isSiteEnabled = adblockGlobalEnabled && !whitelistedDomains.has(host);
+  console.log('[ADBLOCK] Site', host, 'adblocking enabled:', isSiteEnabled);
+  return { success: true, isSiteEnabled, domain: host };
 });
 
 ipcMain.handle('update-adblock-filters', async () => {
   try {
-    const cachePath = path.join(userDataDir, 'adblocker.bin');
-    blockerInstance = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch);
-    fs.writeFileSync(cachePath, blockerInstance.serialize());
-    for (const sess of adblockActiveSessions) {
-      if (adblockGlobalEnabled) {
-        blockerInstance.enableBlockingInSession(sess);
-      }
-    }
+    // Tear the old engine off every session before swapping it out, otherwise
+    // the stale instance keeps owning the webRequest listeners.
+    disableAdblockingEverywhere();
+    blockerInstance = null;
+    try { fs.unlinkSync(adblockCachePath()); } catch (e) {}
+
+    await ensureBlocker(true);
+    if (adblockGlobalEnabled) await enableAdblockingEverywhere();
+    console.log('[ADBLOCK] Filter lists refreshed.');
     return { success: true };
   } catch (e) {
+    console.error('[ADBLOCK] Filter list update failed:', e.message);
     return { success: false, error: e.message };
   }
 });

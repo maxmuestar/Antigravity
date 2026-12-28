@@ -2073,7 +2073,7 @@ function renderLibrary() {
     } else {
       const customHub = window.AntigravityGameAddonRegistry?.getGameHub(game.title) || window.AntigravityGameAddonRegistry?.getGameHub(game.id);
       if (customHub) {
-        sourceBadgeHtml = `<span class="game-source-tag" style="background: rgba(0, 212, 255, 0.15); color: #00d4ff; border-color: rgba(0, 212, 255, 0.3);" title="Enhanced by ${escapeHtml(customHub.name)}"><i class="fa-solid fa-puzzle-piece"></i> ${escapeHtml(customHub.name)}</span>`;
+        sourceBadgeHtml = `<span class="game-source-tag" style="background: rgba(72, 220, 245, 0.14); color: #48dcf5; border-color: rgba(72, 220, 245, 0.32);" title="Enhanced by ${escapeHtml(customHub.name)}"><i class="fa-solid fa-puzzle-piece"></i> ${escapeHtml(customHub.name)}</span>`;
       } else {
         sourceBadgeHtml = `<span class="game-source-tag local" title="AntiGravity Game"><i class="fa-solid fa-hard-drive"></i> Local</span>`;
       }
@@ -3757,7 +3757,7 @@ function renderInstalledModsList() {
     const loaderTag = mod.loader && mod.loader !== 'unknown' ? `<span class="mc-installed-loader-tag">${escapeHtml(mod.loader)}</span>` : '';
 
     const hasUpdate = mcState.modUpdates.find(u => u.filename === mod.filename);
-    const updateBadge = hasUpdate ? `<span class="mc-installed-ver-badge" style="background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid #ef4444;"><i class="fa-solid fa-cloud-arrow-down"></i> Update v${escapeHtml(hasUpdate.currentVersion || '')}</span>` : '';
+    const updateBadge = hasUpdate ? `<span class="mc-installed-ver-badge" style="background: rgba(255, 90, 54, 0.18); color: #ff7a5c; border: 1px solid #ff5a36;"><i class="fa-solid fa-cloud-arrow-down"></i> Update v${escapeHtml(hasUpdate.currentVersion || '')}</span>` : '';
 
     item.innerHTML = `
       <div class="mc-installed-item-info">
@@ -4233,7 +4233,7 @@ function openCustomGameHub(hub, game) {
     header.className = 'view-header';
     header.innerHTML = `
       <div>
-        <div class="header-kicker" style="color: #00d4ff;"><i class="fa-solid fa-puzzle-piece"></i> DEDICATED GAME LAUNCHER ADDON</div>
+        <div class="header-kicker" style="color: #48dcf5;"><i class="fa-solid fa-puzzle-piece"></i> DEDICATED GAME LAUNCHER ADDON</div>
         <h1>${escapeHtml(game?.title || hub.name)}</h1>
         <p class="subtitle">Customized Launcher Hub powered by ${escapeHtml(hub.name)}</p>
       </div>
@@ -4703,7 +4703,7 @@ function openAddonDetailsModal(addonId) {
         <div>
           <div style="font-size: 1.25rem; font-weight: 800; color: #fff;">${escapeHtml(addon.name)}</div>
           <div style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 2px;">
-            ID: <code style="font-family: var(--font-mono); color: #a7f3d0;">${escapeHtml(addon.id)}</code> &bull; Author: <strong>${escapeHtml(addon.author || 'Unknown')}</strong>
+            ID: <code style="font-family: var(--font-mono); color: #c6f24e;">${escapeHtml(addon.id)}</code> &bull; Author: <strong>${escapeHtml(addon.author || 'Unknown')}</strong>
           </div>
         </div>
       </div>

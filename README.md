@@ -2,11 +2,20 @@
 
 Antigravity is a modern Electron-based game launcher and Minecraft management platform designed to organize, download, and launch PC games and Minecraft installations from a single unified application. It features a clean interface, built-in download and extraction engine, console-style Big Picture mode, and a complete Minecraft instance ecosystem.
 
+**Current version: v10 "VOLT"** — the interface was rebuilt from the ground up (see [Features](#features)).
+
 > **Note: This project is currently under active development. Features and functionality may evolve over time.**
 
 ---
 
 # Features
+
+### v10 "VOLT" interface
+- Full visual rebuild: acid-lime on void-black "VOLT" design system, sharp corners, Chakra Petch display type and JetBrains Mono data labels
+- Motion layer everywhere: staggered card entrances, cover sheen sweeps, spring easings, animated deck strip, film grain and scanlines
+- Rebuilt navigation shell with a live control-deck status rail, kicker-labelled views and refreshed iconography
+- Every dialog, toast, dropdown, switch and Big Picture surface restyled on the same tokens; existing renderer hooks stay untouched
+- Accessibility pass: all body text meets WCAG AA contrast, minimum 30px hit targets, animations keep running while the window is covered
 
 ### Core Game Launcher
 - Modern and responsive dark-mode interface
@@ -37,7 +46,7 @@ Antigravity is a modern Electron-based game launcher and Minecraft management pl
 
 Before building Antigravity, make sure you have installed:
 
-- Node.js 18 or newer
+- Node.js 20 LTS or newer (Node 26 is supported — keep the `yauzl` override in `package.json`)
 - npm (comes with Node.js)
 - Java Runtime Environment (JRE/JDK 8, 17, or 21 depending on Minecraft versions played)
 - Git
@@ -59,6 +68,10 @@ Install dependencies:
 npm install
 ```
 
+The project's own `postinstall` downloads the matching Electron binary, so `npm install` is all that is needed. If `node_modules/electron/dist/electron.exe` is ever missing, re-run `node node_modules/electron/install.js`.
+
+> **Note:** the `overrides.yauzl` entry in `package.json` pins `yauzl@3`. The older `yauzl@2` that `extract-zip` ships with stalls forever when unpacking archives on modern Node, which makes both the Electron download and `npm run build` hang. Do not remove it.
+
 ---
 
 # Running the Launcher
@@ -79,7 +92,20 @@ Build the executable package for Windows:
 npm run build
 ```
 
-The compiled application will be generated in the `dist/` folder.
+The compiled application will be generated in `dist/`.
+
+Builds are clean every time: `data/`, `dist/` and `scratch/` are excluded from the package, and the launcher recreates its portable `data/` folder next to the executable on first start.
+
+## Verifying the adblocker
+
+Adblocking is provided by the bundled Ghostery engine (ads, trackers and annoyances). To run the built-in self test:
+
+```bash
+set ANTIGRAVITY_ADBLOCK_TEST=1
+npm start
+```
+
+It exits on its own and prints one `PASS`/`FAIL` line per check.
 
 ---
 
@@ -92,7 +118,7 @@ Antigravity/
 ├── renderer.js             # UI logic, state management, Big Picture controller & sound engine
 ├── minecraft-service.js    # Minecraft instance management, Modrinth API, auth & skin injection
 ├── index.html              # Core application layout and modal dialogs
-├── styles.css              # Custom styling, animations, and Big Picture design system
+├── styles.css              # VOLT design system: tokens, layout, motion and Big Picture surfaces
 ├── package.json            # Project dependencies, build scripts, and metadata
 └── assets/                 # Icons, sound effects, and default branding assets
 ```

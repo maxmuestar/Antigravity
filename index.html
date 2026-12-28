@@ -88,7 +88,7 @@
       <div class="sidebar-version-footer">
         <div class="version-label">
           <i class="fa-solid fa-code-branch"></i>
-          <span id="app-version-label">v8.0.0</span>
+          <span id="app-version-label">v10.0.0</span>
         </div>
         <button class="check-update-btn" id="btn-check-update" title="Check for Updates on GitHub">
           <i class="fa-solid fa-arrows-rotate" id="check-update-icon"></i>
@@ -104,6 +104,7 @@
       <section class="content-tab active" id="tab-library">
         <div class="view-header">
           <div>
+            <div class="header-kicker"><i class="fa-solid fa-layer-group"></i> Your Collection</div>
             <h1>Game Library</h1>
             <p class="subtitle">Launch, manage, and play your downloaded games.</p>
           </div>
@@ -179,8 +180,11 @@
       <!-- Websites Manager View (Add/Edit) -->
       <section class="content-tab" id="tab-config">
         <div class="view-header">
-          <h1>Website Settings</h1>
-          <p class="subtitle">Add or edit websites that appear in your launcher's browser.</p>
+          <div>
+            <div class="header-kicker"><i class="fa-solid fa-globe"></i> Launcher Setup</div>
+            <h1>Website Settings</h1>
+            <p class="subtitle">Add or edit websites that appear in your launcher's browser.</p>
+          </div>
         </div>
 
         <div class="config-card">
@@ -904,9 +908,9 @@
       <div class="modal-body">
         <div class="update-banner">
           <div class="update-version-row">
-            <span class="update-badge-old" id="update-current-ver">v8.0.0</span>
+            <span class="update-badge-old" id="update-current-ver">v10.0.0</span>
             <i class="fa-solid fa-arrow-right update-arrow"></i>
-            <span class="update-badge-new" id="update-new-ver">v8.0.0</span>
+            <span class="update-badge-new" id="update-new-ver">v10.0.0</span>
           </div>
           <h3 class="update-release-title" id="update-release-title">AntiGravity</h3>
         </div>
@@ -1054,7 +1058,7 @@
           <!-- Fullscreen & Auto-Connect Server -->
           <div class="form-group">
             <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; margin-top: 0.5rem;">
-              <input type="checkbox" id="mc-adv-fullscreen" style="accent-color: #10b981; width: 18px; height: 18px;">
+              <input type="checkbox" id="mc-adv-fullscreen" style="accent-color: #c6f24e; width: 18px; height: 18px;">
               <span><strong>Launch in Fullscreen Mode</strong></span>
             </label>
           </div>
@@ -1181,7 +1185,7 @@
             <div class="mc-skin-tab-content" id="mc-skin-tab-upload" style="display: none;">
               <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.75rem;">Upload any standard 64x64 or 64x32 Minecraft `.png` skin file.</p>
               <div class="mc-dropzone mc-skin-dropzone" id="mc-skin-file-dropzone">
-                <i class="fa-solid fa-cloud-arrow-up" style="font-size: 2rem; color: #10b981;"></i>
+                <i class="fa-solid fa-cloud-arrow-up" style="font-size: 2rem; color: #c6f24e;"></i>
                 <span style="font-size: 0.85rem; color: #fff; font-weight: 700;">Click to select or drop .PNG skin file</span>
                 <span style="font-size: 0.74rem; color: var(--text-muted);" id="mc-skin-upload-filename">No file chosen</span>
               </div>
@@ -1203,7 +1207,7 @@
               <img id="mc-skin-preview-face-img" src="https://mc-heads.net/avatar/Steve/128" alt="Avatar">
               <div style="min-width: 0;">
                 <div id="mc-skin-preview-name-disp" style="font-weight: 800; color: #fff; font-size: 0.95rem;">Player</div>
-                <div style="font-size: 0.74rem; color: #34d399;" id="mc-skin-preview-model-disp">Classic 4px Arms</div>
+                <div style="font-size: 0.74rem; color: #c6f24e;" id="mc-skin-preview-model-disp">Classic 4px Arms</div>
               </div>
             </div>
           </div>

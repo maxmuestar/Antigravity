@@ -1,15 +1,16 @@
 {
   "name": "antigravity-launcher",
-  "version": "8.0.0",
-  "description": "Premium All-in-One Game Launcher, Browser & Isolator with Built-in Minecraft Mod Center & Addon Engine",
+  "version": "10.0.0",
+  "description": "Antigravity v10 VOLT — Game Launcher, Browser & Isolator with Minecraft Mod Center and Addon Engine",
   "repository": {
     "type": "git",
     "url": "https://github.com/maxmuestar/Antigravity.git"
   },
   "main": "main.js",
   "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
     "start": "electron .",
-    "build": "electron-packager . GameLauncher --platform=win32 --arch=x64 --out=dist --overwrite"
+    "build": "electron-packager . GameLauncher --platform=win32 --arch=x64 --out=dist --overwrite --prune --ignore=\"^/(data|dist|scratch)($|/)\" --win32metadata.ProductName=\"AntiGravity\" --win32metadata.FileDescription=\"AntiGravity Game Launcher\" --win32metadata.CompanyName=\"Antigravity\""
   },
   "keywords": [
     "launcher",
@@ -20,7 +21,7 @@
   "author": "Antigravity",
   "license": "MIT",
   "dependencies": {
-    "@ghostery/adblocker-electron": "^2.18.2",
+    "@ghostery/adblocker-electron": "^2.20.3",
     "adm-zip": "^0.5.14",
     "discord-rpc": "^4.0.1",
     "minecraft-launcher-core": "^3.18.2",
@@ -30,5 +31,8 @@
   "devDependencies": {
     "electron": "^31.1.0",
     "electron-packager": "^17.1.2"
+  },
+  "overrides": {
+    "yauzl": "^3.4.0"
   }
 }
